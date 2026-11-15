@@ -1,0 +1,44 @@
+"""Migrate canonical originals into object storage; resume using a SQLite journal."""
+import argparse
+import hashlib
+import mimetypes
+import os
+from pathlib import Path
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+import image_store
+
+
+def migrate(path):
+    image_id=path.stem
+    if not image_store.ID.fullmatch(image_id): raise ValueError('invalid canonical filename: '+str(path))
+    data=path.read_bytes()
+    if hashlib.sha256(data).hexdigest()!=image_id: raise ValueError('source checksum mismatch: '+str(path))
+    key=image_store.key(image_id)
+    if not image_store.exists(key): image_store.put(key,data,mimetypes.guess_type(path.name)[0] or 'application/octet-stream')
+    obj=image_store.get(key)
+    try: digest=hashlib.sha256(obj['Body'].read()).hexdigest()
+    finally: obj['Body'].close()
+    if digest!=image_id: raise ValueError('object checksum mismatch: '+key)
+    return str(path)
+
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('source',type=Path)
+    parser.add_argument('--journal',type=Path,default=Path.home()/'.local/share/sscd/seaweedfs/migration.sqlite3')
+    parser.add_argument('--workers',type=int,default=4)
+    args=parser.parse_args(); args.journal.parent.mkdir(parents=True,exist_ok=True)
+    with sqlite3.connect(args.journal) as db:
+        db.execute('CREATE TABLE IF NOT EXISTS completed (path TEXT PRIMARY KEY)')
+        done={row[0] for row in db.execute('SELECT path FROM completed')}
+        files=(p for p in args.source.iterdir() if p.is_file() and str(p) not in done)
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            for count,path in enumerate(pool.map(migrate,files),1):
+                db.execute('INSERT OR IGNORE INTO completed VALUES (?)',(path,))
+                if count%100==0:
+                    db.commit(); print('verified',count+len(done),flush=True)
+        db.commit()
+    print('migration completed',flush=True)
+
+if __name__=='__main__': main()

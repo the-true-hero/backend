@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>SSCD 图片来源搜索</title>
+  <style>
+    body {
+      font:
+        16px system-ui,
+        sans-serif;
+      max-width: 960px;
+      margin: 40px auto;
+      padding: 0 18px;
+      color: #222;
+    }
+    h1 {
+      font-size: 1.6rem;
+    }
+    p {
+      color: #555;
+    }
+    form {
+      margin: 18px 0;
+      padding: 18px;
+      border: 1px solid #ddd;
+      border-radius: 12px;
+    }
+    .drop {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 120px;
+      margin: 12px 0;
+      border: 2px dashed #aab2bf;
+      border-radius: 10px;
+      background: #fafbfc;
+      color: #555;
+      text-align: center;
+      cursor: pointer;
+    }
+    .drop.active {
+      border-color: #3478d4;
+      background: #edf5ff;
+    }
+    .drop img {
+      max-width: 130px;
+      max-height: 110px;
+      margin: 8px;
+      object-fit: contain;
+    }
+    .drop .hint {
+      padding: 12px;
+    }
+    .drop input {
+      display: none;
+    }
+    button {
+      padding: 9px 16px;
+      margin: 6px 8px 0 0;
+      cursor: pointer;
+    }
+    #status {
+      white-space: pre-wrap;
+      color: #555;
+      margin: 16px 0;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      border: 1px solid #ddd;
+      border-radius: 10px;
+      padding: 10px;
+      overflow: hidden;
+    }
+    .card img {
+      width: 100%;
+      height: 180px;
+      object-fit: contain;
+      background: #f4f4f4;
+    }
+    .name {
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+    .score {
+      font-variant-numeric: tabular-nums;
+      color: #555;
+    }
+    footer {
+      margin: 36px 0 12px;
+      padding: 14px 0;
+      border-top: 1px solid #ddd;
+      color: #555;
+      font-size: 14px;
+    }
+    .metrics {
+      margin: 14px 0 36px;
+    }
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
+    }
+    .metric {
+      padding: 12px;
+      border: 1px solid #e0e3e8;
+      border-radius: 9px;
+      background: #fafbfc;
+    }
+    .metric b {
+      display: block;
+      margin-bottom: 5px;
+    }
+    .metric small {
+      color: #667085;
+    }
+    #metric-time {
+      color: #777;
+      font-size: 12px;
+    }
+  </style>
+  <h1>SSCD 图片来源搜索</h1>
+  <p>把图片拖入对应区域、点击选择，或复制图片后在页面按 Ctrl+V / ⌘V。</p>
+  <form id="add">
+    <b>添加图片到图库</b>
+    <div class="drop" tabindex="0" role="button">
+      <span class="hint">拖动图片到这里<br />点击选择，或聚焦后粘贴图片</span
+      ><input name="image" type="file" accept="image/*" required />
+    </div>
+    <button>加入图库</button>
+  </form>
+  <form id="search">
+    <b>搜索相似图片</b>
+    <div class="drop" tabindex="0" role="button">
+      <span class="hint"
+        >拖动查询图片到这里<br />点击选择，或聚焦后粘贴图片</span
+      ><input name="image" type="file" accept="image/*" required />
+    </div>
+    Top-K
+    <input
+      name="limit"
+      type="number"
+      min="1"
+      max="100"
+      value="10"
+      style="width: 65px"
+    /><button>搜索</button>
+  </form>
+  <div id="status" role="status"></div>
+  <div id="results" class="grid"></div>
+  <footer id="stats">正在读取图库统计…</footer>
+  <section class="metrics" aria-label="设备和服务状态">
+    <h2>任务状态</h2>
+    <div id="task-metrics" class="metric-grid">
+      <div class="metric">正在读取任务状态…</div>
+    </div>
+    <h3>运行实例</h3>
+    <div id="worker-instances" class="metric-grid">
+      <div class="metric">正在读取实例状态…</div>
+    </div>
+    <p id="metric-time"></p>
+  </section>
+  <script>
+    const status = document.querySelector("#status"),
+      results = document.querySelector("#results"),
+      stats = document.querySelector("#stats"),
+      taskMetrics = document.querySelector("#task-metrics"),
+      workerInstances = document.querySelector("#worker-instances"),
+      metricTime = document.querySelector("#metric-time");
+    let activeForm = document.querySelector("#search");
+    async function refreshStats() {
+      try {
+        const r = await fetch("/api/stats");
+        const d = await r.json();
+        if (!r.ok) throw Error(d.error || r.statusText);
+        const ready = d.status === "green" && d.optimizer_status === "ok";
+        stats.textContent =
+          `当前图库：${Number(d.images).toLocaleString()} 张图片 · ${ready ? "数据库可搜索" : "数据库状态 " + d.status}` +
+          ` · HNSW索引 ${Number(d.indexed_vectors).toLocaleString()}/${Number(d.images).toLocaleString()}`;
+      } catch (e) {
+        stats.textContent = "图库统计暂不可用";
+      }
+    }
+    function card(title, lines) {
+      const el = document.createElement("div");
+      el.className = "metric";
+      const heading = document.createElement("b");
+      heading.textContent = title;
+      el.append(heading);
+      for (const line of lines) {
+        const detail = document.createElement("small");
+        detail.textContent = line;
+        el.append(document.createElement("br"), detail);
+      }
+      return el;
+    }
+    function mib(bytes) {
+      return (
+        (Number(bytes) / 1024 ** 2).toLocaleString(undefined, {
+          maximumFractionDigits: 0,
+        }) + " MiB"
+      );
+    }
+    async function refreshMetrics() {
+      try {
+        const r = await fetch("/api/metrics");
+        const d = await r.json();
+        if (!r.ok) throw Error(d.error || r.statusText);
+        const feature = d.feature.queue,
+          vector = d.vector.queue,
+          user = d.user.queue,
+          collection = d.vector.collection;
+        taskMetrics.replaceChildren(
+          card("用户任务", [
+            `${user.counts.running} 个进行中`,
+            `${user.counts.queued} 个等待中`,
+          ]),
+          card("特征生成任务", [
+            `${feature.counts.running} 个进行中`,
+            `${feature.counts.queued} 个等待中`,
+          ]),
+          card("向量数据库任务", [
+            `${vector.counts.running} 个进行中`,
+            `${vector.counts.queued} 个等待中`,
+            `Qdrant 检索耗时 P95：${vector.p95_duration_seconds == null ? "暂无样本" : (vector.p95_duration_seconds * 1000).toFixed(1) + " ms"}`,
+          ]),
+        );
+        const instances = [
+          card("Qdrant 数据库实例", [
+            `状态 ${collection.status} · CPU 检索`,
+            `${Number(collection.points).toLocaleString()} 个向量点 · ${Number(collection.indexed_vectors).toLocaleString()} 个已索引`,
+            `${collection.segments} 个 segments`,
+          ]),
+        ];
+        for (const worker of feature.workers || []) {
+          const t = worker.telemetry || {},
+            host = t.host || {},
+            mem = host.memory || {},
+            deviceMatch = worker.device.match(/^cuda:(\d+)$/),
+            gpu = deviceMatch
+              ? (t.gpus || []).find((x) => x.index === Number(deviceMatch[1]))
+              : null;
+          const lines = [
+            `主机 ${worker.host} · PID ${worker.pid} · ${worker.device}`,
+            `状态 ${worker.status === "busy" ? "处理中" : "空闲"} · CPU ${host.cpu_utilization_percent == null ? "—" : host.cpu_utilization_percent + "%"}`,
+            `内存 ${mem.used_percent == null ? "—" : mem.used_percent + "%"} 已用 · ${mem.available_bytes == null ? "—" : mib(mem.available_bytes)} 可用`,
+          ];
+          if (gpu)
+            lines.push(
+              `GPU ${gpu.name} · ${gpu.utilization_percent == null ? "—" : gpu.utilization_percent + "%"} · ${gpu.temperature_c == null ? "—" : gpu.temperature_c + "°C"}`,
+              `显存 ${mib(gpu.memory_used_bytes)} / ${mib(gpu.memory_total_bytes)}`,
+            );
+          instances.push(
+            card(`特征 Worker · ${worker.host}:${worker.pid}`, lines),
+          );
+        }
+        if (!feature.workers?.length)
+          instances.push(card("特征 Worker", ["当前没有 worker 心跳"]));
+        workerInstances.replaceChildren(...instances);
+        metricTime.textContent =
+          "更新时间：" +
+          new Date(d.device.sampled_at_unix * 1000).toLocaleTimeString();
+      } catch (e) {
+        taskMetrics.replaceChildren(
+          card("状态", ["暂时无法读取任务状态", e.message]),
+        );
+      }
+    }
+    function setFile(form, file) {
+      if (!file || !file.type.startsWith("image/")) {
+        status.textContent = "请提供图片文件";
+        return;
+      }
+      const input = form.querySelector("input[type=file]"),
+        transfer = new DataTransfer();
+      transfer.items.add(file);
+      input.files = transfer.files;
+      const drop = form.querySelector(".drop");
+      drop.querySelectorAll("img").forEach((x) => x.remove());
+      drop.querySelector(".hint")?.remove();
+      const img = document.createElement("img");
+      img.src = URL.createObjectURL(file);
+      img.alt = "所选图片预览";
+      const caption = document.createElement("span");
+      caption.textContent = file.name || "剪贴板图片";
+      drop.append(img, caption);
+      activeForm = form;
+      status.textContent = `已选择：${file.name || "剪贴板图片"}`;
+    }
+    for (const form of document.querySelectorAll("form")) {
+      const drop = form.querySelector(".drop"),
+        input = form.querySelector("input[type=file]");
+      form.addEventListener("focusin", () => (activeForm = form));
+      drop.addEventListener("click", () => input.click());
+      drop.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          input.click();
+        }
+      });
+      input.addEventListener("change", () => setFile(form, input.files[0]));
+      for (const event of ["dragenter", "dragover"])
+        drop.addEventListener(event, (e) => {
+          e.preventDefault();
+          drop.classList.add("active");
+          activeForm = form;
+        });
+      for (const event of ["dragleave", "drop"])
+        drop.addEventListener(event, (e) => {
+          e.preventDefault();
+          drop.classList.remove("active");
+        });
+      drop.addEventListener("drop", (e) => {
+        const file = [...e.dataTransfer.files].find((x) =>
+          x.type.startsWith("image/"),
+        );
+        setFile(form, file);
+      });
+    }
+    document.addEventListener("paste", (e) => {
+      const item = [...(e.clipboardData?.items || [])].find((x) =>
+        x.type.startsWith("image/"),
+      );
+      if (!item) return;
+      const blob = item.getAsFile();
+      if (!blob) return;
+      const ext =
+        {
+          "image/jpeg": "jpg",
+          "image/png": "png",
+          "image/webp": "webp",
+          "image/gif": "gif",
+        }[blob.type] || "png";
+      const file = new File([blob], `pasted-image.${ext}`, { type: blob.type });
+      setFile(activeForm, file);
+    });
+    async function submit(form, path) {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        status.textContent = "任务已提交，等待后台处理…";
+        results.replaceChildren();
+        try {
+          const r = await fetch(path, {
+            method: "POST",
+            body: new FormData(form),
+          });
+          const queued = await r.json();
+          if (!r.ok) throw Error(queued.error || r.statusText);
+          let d;
+          while (true) {
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            const poll = await fetch("/api/jobs/" + queued.job_id);
+            const job = await poll.json();
+            if (!poll.ok) throw Error(job.error || poll.statusText);
+            if (job.status === "failed") throw Error(job.error || "任务失败");
+            if (job.status === "completed") {
+              d = job.result;
+              break;
+            }
+            status.textContent =
+              job.status === "running" ? "后台正在处理…" : "任务排队中…";
+          }
+          if (d.results) {
+            status.textContent = `Qdrant 检索 ${d.qdrant_search_seconds == null ? "" : (d.qdrant_search_seconds * 1000).toFixed(1) + " ms；"}找到 ${d.results.length} 个候选`;
+            for (const x of d.results) {
+              const c = document.createElement("div");
+              c.className = "card";
+              const img = document.createElement("img");
+              img.src = "/image/" + x.id;
+              img.alt = "候选图片";
+              const name = document.createElement("div");
+              name.className = "name";
+              name.textContent = x.id;
+              const score = document.createElement("div");
+              score.className = "score";
+              score.textContent = `相似度 ${Number(x.score).toFixed(4)}`;
+              c.append(img, name, score);
+              results.append(c);
+            }
+          } else {
+            status.textContent = `已加入图库：${d.id}`;
+            refreshStats();
+          }
+        } catch (err) {
+          status.textContent = "请求失败：" + err.message;
+        }
+      });
+    }
+    submit(document.querySelector("#add"), "/api/add");
+    submit(document.querySelector("#search"), "/api/search");
+    refreshStats();
+    refreshMetrics();
+    setInterval(refreshStats, 30000);
+    setInterval(refreshMetrics, 5000);
+  </script>
+</html>

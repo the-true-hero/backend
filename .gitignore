@@ -1,0 +1,27 @@
+# Local secrets and per-host configuration
+.env
+*.env
+!.env.example
+
+# Runtime state, databases, and generated data
+data/
+**/*.sqlite
+**/*.sqlite3
+**/*.db
+service_logs/
+service_pids/
+migration-runs/
+
+# Evaluation outputs and caches
+eval/results/
+**/__pycache__/
+*.py[cod]
+*.partial
+
+# Local model files are provisioned separately (large binary artifacts)
+*.torchscript.pt
+
+# Editors and OS files
+.vscode/
+.DS_Store
+Thumbs.db

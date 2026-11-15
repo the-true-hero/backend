@@ -1,0 +1,101 @@
+services:
+  query:
+    build: ./query
+    image: sscd-query:1.0
+    restart: unless-stopped
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      VECTOR_QUEUE_DB: /state/vectors.sqlite3
+      VECTOR_HOST: 0.0.0.0
+    volumes:
+      - ${SSCD_STATE_DIR:-./data/state}:/state
+    ports:
+      - "127.0.0.1:8102:8102"
+    depends_on:
+      - qdrant
+  webapp:
+    build: ./webapp
+    image: sscd-webapp:1.0
+    restart: unless-stopped
+    environment:
+      FEATURE_URL: ${FEATURE_URL:-http://host.docker.internal:8101}
+      VECTOR_URL: http://query:8102
+      USER_QUEUE_DB: /state/user.sqlite3
+      USER_HOST: 0.0.0.0
+      S3_ENDPOINT_URL: http://seaweed-s3:8333
+      S3_BUCKET: sscd-images
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ${SSCD_STATE_DIR:-./data/state}:/state
+    ports:
+      - "127.0.0.1:8100:8100"
+    depends_on:
+      - query
+  embed-api:
+    build: ./embed
+    image: sscd-embed:1.0
+    restart: unless-stopped
+    command: ["python", "feature_service.py"]
+    environment:
+      FEATURE_QUEUE_DB: /state/features.sqlite3
+      FEATURE_HOST: 0.0.0.0
+      FEATURE_WORKERS: "0"
+    volumes:
+      - ${SSCD_STATE_DIR:-./data/state}:/state
+    ports:
+      - "127.0.0.1:8101:8101"
+  embed-worker:
+    image: sscd-embed:1.0
+    restart: unless-stopped
+    command: ["python", "feature_worker.py"]
+    environment:
+      FEATURE_QUEUE_DB: /state/features.sqlite3
+      VECTOR_URL: http://query:8102
+      S3_ENDPOINT_URL: http://seaweed-s3:8333
+      S3_BUCKET: sscd-images
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ${SSCD_STATE_DIR:-./data/state}:/state
+    depends_on:
+      - embed-api
+      - seaweed-s3
+  qdrant:
+    image: qdrant/qdrant:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - ${QDRANT_DATA_DIR:-./data/qdrant}:/qdrant/storage
+  seaweed-master:
+    image: chrislusf/seaweedfs:4.53
+    restart: unless-stopped
+    command: master -ip=seaweed-master -mdir=/data
+    volumes:
+      - ${SEAWEED_DATA_DIR:-./data/seaweedfs}/master:/data
+  seaweed-volume:
+    image: chrislusf/seaweedfs:4.53
+    restart: unless-stopped
+    command: volume -master=seaweed-master:9333 -ip=seaweed-volume -dir=/data
+    volumes:
+      - ${SEAWEED_DATA_DIR:-./data/seaweedfs}/volume:/data
+    depends_on:
+      - seaweed-master
+  seaweed-s3:
+    image: chrislusf/seaweedfs:4.53
+    restart: unless-stopped
+    working_dir: /data
+    command: filer -master=seaweed-master:9333 -s3 -s3.config=/etc/seaweedfs/s3.json -s3.port=8333
+    ports:
+      - "${SEAWEED_BIND_ADDRESS:-127.0.0.1}:8333:8333"
+    volumes:
+      - ${SEAWEED_DATA_DIR:-./data/seaweedfs}/filer:/data
+      - ${SEAWEED_DATA_DIR:-./data/seaweedfs}/s3.json:/etc/seaweedfs/s3.json:ro
+    depends_on:
+      - seaweed-master
+      - seaweed-volume

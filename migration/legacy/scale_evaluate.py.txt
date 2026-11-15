@@ -1,0 +1,212 @@
+"""Import an external batch and compare nested galleries with fixed queries."""
+import argparse
+import csv
+import hashlib
+import json
+import os
+import shutil
+import time
+from pathlib import Path
+import sys
+
+PROJECT_ROOT=Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:sys.path.insert(0,str(PROJECT_ROOT))
+
+from catalog import scan
+from pipeline import save, main as run_pipeline
+
+
+def compare(gallery, queries, ids, records, baseline_ids, fractions, output, device='cuda'):
+    comparison_started=time.perf_counter()
+    import numpy as np
+    import torch
+
+    old = [i for i, gid in enumerate(ids) if gid in baseline_ids]
+    added = sorted((i for i, gid in enumerate(ids) if gid not in baseline_ids),
+                   key=lambda i: hashlib.sha256(('scale-v1/' + ids[i]).encode()).digest())
+    # Score raw once, then restrict candidate columns. This both saves work and
+    # prevents changing GEMM shapes from introducing artificial rank improvements.
+    full_indices=old+added
+    full_lookup={ids[i]:j for j,i in enumerate(full_indices)}
+    full_gt=np.array([full_lookup[r['gt']] for r in records])
+    full_g=gallery[full_indices].copy()
+    full_g/=np.linalg.norm(full_g,axis=1,keepdims=True)
+    full_q=queries/np.linalg.norm(queries,axis=1,keepdims=True)
+    full_gpu=torch.from_numpy(full_g).to(device)
+    raw_ranks={fraction:[] for fraction in fractions}
+    with torch.inference_mode():
+        for start in range(0,len(full_q),64):
+            scores=(torch.from_numpy(full_q[start:start+64]).to(device)@full_gpu.T).cpu().numpy()
+            true=scores[np.arange(len(scores)),full_gt[start:start+len(scores)]]
+            ahead=scores>=true[:,None]
+            for fraction in fractions:
+                size=len(old)+round(len(added)*fraction)
+                raw_ranks[fraction].extend(np.count_nonzero(ahead[:,:size],axis=1).tolist())
+    del full_gpu,full_g,full_q
+    rows = []
+    previous_raw = None
+    for fraction in fractions:
+        indices = old + added[:round(len(added) * fraction)]
+        subset = gallery[indices].copy()
+        lookup = {ids[i]: j for j, i in enumerate(indices)}
+        gt = np.array([lookup[r['gt']] for r in records])
+        for mode in ['raw', 'centered']:
+            mean = subset.mean(axis=0) if mode == 'centered' else np.zeros(subset.shape[1], dtype=np.float32)
+            g = subset - mean
+            g /= np.linalg.norm(g, axis=1, keepdims=True)
+            q = queries - mean
+            q /= np.linalg.norm(q, axis=1, keepdims=True)
+            gpu = torch.from_numpy(g).to(device)
+            ranks = raw_ranks[fraction] if mode=='raw' else []
+            with torch.inference_mode():
+                for start in range(0 if mode=='centered' else len(q), len(q), 64):
+                    scores = (torch.from_numpy(q[start:start+64]).to(device) @ gpu.T).cpu().numpy()
+                    true = scores[np.arange(len(scores)), gt[start:start+len(scores)]]
+                    ranks.extend(np.count_nonzero(scores >= true[:, None], axis=1).tolist())
+                elapsed=[]
+                for trial in range(60):
+                    if str(device).startswith('cuda'):torch.cuda.synchronize()
+                    begin=time.perf_counter()
+                    score=gpu@torch.from_numpy(q[trial%len(q)]).to(device)
+                    values,positions=torch.topk(score,min(20,len(g)))
+                    values.cpu().numpy();positions.cpu().numpy()
+                    if str(device).startswith('cuda'):torch.cuda.synchronize()
+                    if trial>=10:elapsed.append((time.perf_counter()-begin)*1000)
+            del gpu
+            ranks = np.array(ranks)
+            if mode == 'raw':
+                if previous_raw is not None and np.any(ranks < previous_raw):
+                    raise AssertionError('Raw ranks improved in a nested gallery; inspect numerical consistency')
+                previous_raw = ranks.copy()
+            np.save(output / f'ranks_{fraction:g}_{mode}.npy', ranks)
+            for condition in ['ALL'] + sorted({r['condition'] for r in records}):
+                selected = np.ones(len(records), dtype=bool) if condition == 'ALL' else np.array([r['condition'] == condition for r in records])
+                rank = ranks[selected]
+                row = dict(added_fraction=fraction, gallery=len(indices), added=len(indices)-len(old), mode=mode,
+                           condition=condition, n=len(rank), mean_rank=float(rank.mean()),
+                           median_rank=float(np.median(rank)), p95_rank=float(np.quantile(rank, .95)),
+                           mrr=float(np.mean(1 / rank)),vector_bytes=int(g.nbytes),
+                           search_median_ms=float(np.median(elapsed)),search_p95_ms=float(np.quantile(elapsed,.95)))
+                for k in [1, 3, 5, 10, 20, 50, 100]:
+                    row[f'recall_at_{k}'] = float(np.mean(rank <= k))
+                rows.append(row)
+            print('scale', len(indices), mode, 'Top1', np.mean(ranks <= 1), 'Top10', np.mean(ranks <= 10), flush=True)
+    with (output / 'scale_summary.csv').open('w', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0])); writer.writeheader(); writer.writerows(rows)
+    lines = ['# 固定查询的图库扩容评估', '',
+             '查询仅从扩容前可解码原图抽样，各规模使用同一批26种变体。新增图作为干扰项；不代表新增来源图的查询表现。', '',
+             'raw 使用固定特征和同一次全库打分，再限制候选范围；centered 每个规模重新计算图库均值。仅按字节内容去重，精确来源ID判分，无拒绝阈值。', '',
+             '| 模式 | 图库 | 新增 | Top1 | Top5 | Top10 | Top20 | Top1下降（百分点） | MRR |',
+             '|---|---:|---:|---:|---:|---:|---:|---:|---:|']
+    baseline = {r['mode']: r for r in rows if r['added_fraction'] == 0 and r['condition'] == 'ALL'}
+    for r in rows:
+        if r['condition'] != 'ALL': continue
+        drop = 100 * (baseline[r['mode']]['recall_at_1'] - r['recall_at_1'])
+        lines.append(f"| {r['mode']} | {r['gallery']} | {r['added']} | " + ' | '.join(f"{r[f'recall_at_{k}']:.3%}" for k in [1, 5, 10, 20]) + f" | {drop:.3f} | {r['mrr']:.5f} |")
+    lines += ['', '各处理条件及Top1/3/5/10/20/50/100、排名与MRR见 scale_summary.csv；每条查询的排名见 ranks_*.npy，与本轮 queries.json 顺序一致。',
+              '这是模拟传播处理测试，图库规模变化不保证指标一定明显下降。']
+    lines += ['', '| 模式 | 图库 | 向量 MiB | 单次搜索中位数 ms | P95 ms |',
+              '|---|---:|---:|---:|---:|']
+    for r in rows:
+        if r['condition']=='ALL':lines.append(f"| {r['mode']} | {r['gallery']} | {r['vector_bytes']/1024**2:.1f} | {r['search_median_ms']:.3f} | {r['search_p95_ms']:.3f} |")
+    lines += ['', '搜索计时：图库向量常驻GPU，10次预热、50次测量，包含查询向量传入、精确余弦搜索、Top20与结果传回和同步；不包含图片解码、SSCD特征提取、图库加载及服务开销。']
+    (output / 'SCALE_REPORT.md').write_text('\n'.join(lines), encoding='utf-8')
+    performance=dict(schema=1,phase='nested_gallery_comparison',seconds=time.perf_counter()-comparison_started,
+        gallery_candidates=len(ids),query_count=len(records),gallery_query_pairs=len(ids)*len(records),
+        modes=2,gallery_sizes=len(fractions),search_timing='per-size median/p95 in SCALE_REPORT.md',
+        host_device=device)
+    save(output/'scale_performance.json',performance)
+    return rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--bench', type=Path, default=Path('/mnt/e/PixivBench'))
+    parser.add_argument('--import-dir', type=Path, default=Path('/mnt/e/download/archive'))
+    parser.add_argument('--batch', default='download-archive-2020')
+    parser.add_argument('--sources', type=int, default=500)
+    parser.add_argument('--random-sources', type=int, default=1000, help='每轮另从当前完整图库均匀抽样的来源数；0关闭')
+    parser.add_argument('--prepare-only', action='store_true')
+    parser.add_argument('--evaluate-existing', action='store_true', help='图库整理后直接续跑，使用已有的扩容前清单')
+    args = parser.parse_args()
+    if Path(args.batch).name != args.batch or args.batch in {'.', '..'}: parser.error('batch must be a directory name')
+    if args.sources <= 0: parser.error('sources must be positive')
+    source = args.import_dir.absolute()
+    root = args.bench.resolve()
+    target = root / 'originals' / args.batch
+    if source == target or source in target.parents or target in source.parents:
+        parser.error('import source and target must not overlap')
+    if not args.prepare_only:
+        import torch
+        if not torch.cuda.is_available(): raise RuntimeError('CUDA is required; import has not started')
+    state = root / 'scale_experiments' / args.batch
+    state.mkdir(parents=True, exist_ok=True)
+    snapshot = state / 'baseline_catalog.json'
+    if args.evaluate_existing:
+        if not snapshot.exists(): raise RuntimeError('No saved pre-import baseline catalog')
+        evaluate(root, snapshot, state, args.sources, args.random_sources)
+        return
+    if not snapshot.exists():
+        if target.exists(): raise RuntimeError('Import target already exists without baseline snapshot')
+        baseline = scan(root)
+        if baseline['errors']: raise RuntimeError('Baseline scan failed')
+        save(snapshot, baseline)
+    manifest = state / 'import.json'
+    if manifest.exists() and json.loads(manifest.read_text())['source'] != str(source):
+        raise RuntimeError('Batch name already assigned to another source')
+    save(manifest, dict(source=str(source), target=str(target), status='importing'))
+    if source.is_symlink():
+        if source.resolve() != target.resolve(): raise RuntimeError('Source is an unrelated symlink')
+    elif source.exists():
+        if not source.is_dir() or target.exists(): raise RuntimeError('Source or import target conflicts')
+        if source.stat().st_dev != target.parent.stat().st_dev:
+            raise RuntimeError('Import requires a same-filesystem rename')
+        source.rename(target)
+    elif not target.is_dir(): raise RuntimeError('Neither source nor imported target exists')
+    if not source.is_symlink(): source.symlink_to(target, target_is_directory=True)
+    save(manifest, dict(source=str(source), target=str(target), method='same-filesystem rename with source path alias; original bytes preserved', status='imported'))
+    print('Imported originals:', target, flush=True)
+    if args.prepare_only:
+        catalog = scan(root)
+        if catalog['errors']: raise RuntimeError('Imported catalog scan failed')
+        return
+    evaluate(root, snapshot, state, args.sources, args.random_sources)
+
+
+def evaluate(root, snapshot, state, sources, random_sources=1000):
+    evaluation_started=time.perf_counter()
+    # Preserve the same source population across future import batches as well.
+    anchor = state.parent / 'fixed_source_catalog.json'
+    if not anchor.exists(): shutil.copy2(snapshot, anchor)
+    run = run_pipeline(['--bench', str(root), '--sources', str(sources), '--source-catalog', str(anchor)])
+    config = json.loads((run / 'config.json').read_text())
+    import numpy as np
+    gallery = np.load(run / 'gallery.npy')
+    queries = np.load(Path(config['generated']) / 'features.npy')
+    queries = queries / np.linalg.norm(queries, axis=1, keepdims=True)
+    records = json.loads((Path(config['generated']) / 'queries.json').read_text())
+    ids = [r['id'] for r in json.loads((run / 'gallery.json').read_text())]
+    baseline_ids = {r['id'] for r in json.loads(snapshot.read_text())['items']}
+    save(run/'scale_config.json',dict(baseline_catalog=str(snapshot),source_catalog=str(anchor),
+         baseline_ids_sha256=hashlib.sha256('\n'.join(sorted(baseline_ids)).encode()).hexdigest(),
+         fractions=[0,.25,.5,.75,1],queries=len(records),
+         script_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+         raw_scoring='One full-gallery float32 score matrix in chunks; nested candidate prefixes',
+         centered_scoring='Recompute gallery mean and normalize at each gallery size'))
+    compare(gallery, queries, ids, records, baseline_ids, [0, .25, .5, .75, 1], run)
+    result=dict(run=str(run), report=str(run / 'SCALE_REPORT.md'), fixed_query_sources=sources)
+    if random_sources:
+        random_run=run_pipeline(['--bench',str(root),'--sources',str(random_sources)])
+        result['full_gallery_random_run']=str(random_run)
+        result['full_gallery_random_report']=str(random_run/'REPORT.md')
+        result['full_gallery_random_sources']=random_sources
+        shutil.copy2(Path(__file__),random_run/'scripts/scale_evaluate.py')
+    save(state / 'complete.json', result)
+    result['fixed_query_pipeline_seconds']=time.perf_counter()-evaluation_started
+    save(state / 'complete.json',result)
+    shutil.copy2(Path(__file__), run / 'scripts/scale_evaluate.py')
+    print('REPORT', run / 'SCALE_REPORT.md', flush=True)
+
+
+if __name__ == '__main__':
+    main()
