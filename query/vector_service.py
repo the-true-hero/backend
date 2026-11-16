@@ -3,6 +3,9 @@ import json
 import os
 import uuid
 from pathlib import Path
+import time
+from urllib.parse import urlsplit,parse_qs
+from urllib.error import URLError
 
 from common import JsonHandler, read_json, send_json, proxy_json, serve
 from task_queue import TaskQueue
@@ -10,24 +13,39 @@ from task_queue import TaskQueue
 QDRANT = os.environ['QDRANT_URL'].rstrip('/')
 COLLECTION = os.environ.get('QDRANT_COLLECTION', 'sscd_images')
 DIMENSION = 512
-STATE_DIR=os.environ.get('SSCD_STATE_DIR',str(Path.home()/'.local/share/sscd'))
 
 
 def ensure_collection():
-    status, _ = proxy_json(QDRANT + '/collections/' + COLLECTION)
-    if status == 200: return
-    status, result = proxy_json(QDRANT + '/collections/' + COLLECTION, 'PUT',
-                                {'vectors': {'size': DIMENSION, 'distance': 'Cosine'}})
-    if status not in (200, 201): raise RuntimeError('Qdrant collection setup failed: %s' % result)
+    deadline=time.monotonic()+90;last_error=None
+    while time.monotonic()<deadline:
+        try:
+            status,_=proxy_json(QDRANT+'/collections/'+COLLECTION)
+            if status==200:return
+            if status==404:
+                status,result=proxy_json(QDRANT+'/collections/'+COLLECTION,'PUT',
+                    {'vectors':{'size':DIMENSION,'distance':'Cosine'}})
+                if status in (200,201):return
+                raise RuntimeError('Qdrant collection setup failed: %s'%result)
+            raise RuntimeError('Qdrant collection check failed: HTTP %s'%status)
+        except URLError as exc:
+            last_error=exc;time.sleep(.5)
+    raise RuntimeError('Qdrant unavailable during startup: %r'%last_error)
 
 
 class Handler(JsonHandler):
     queue = None
 
     def do_GET(self):
-        if self.path.startswith('/v1/jobs/'):
-            job=self.queue.get(self.path.rsplit('/',1)[-1])
-            return send_json(self,200,job) if job else self.fail(404,'job not found')
+        path=urlsplit(self.path);parts=path.path.strip('/').split('/')
+        if len(parts)>=3 and parts[:2]==['v1','jobs']:
+            task_id=parts[2];wait=len(parts)==4 and parts[3]=='wait'
+            deadline=time.monotonic()+min(900,max(1,int(parse_qs(path.query).get('timeout',['900'])[0]))) if wait else 0
+            while True:
+                job=self.queue.get(task_id)
+                if job is None:return self.fail(404,'job not found')
+                if not wait or job['status'] in ('completed','failed') or time.monotonic()>=deadline:
+                    return send_json(self,200,job)
+                time.sleep(.1)
         if self.path == '/v1/stats':
             status, result = proxy_json(QDRANT + '/collections/' + COLLECTION)
             if status != 200: return self.fail(502, {'qdrant_status': status, 'detail': result})
@@ -54,6 +72,35 @@ class Handler(JsonHandler):
     def do_POST(self):
         try:
             value = read_json(self)
+            if self.path == '/v1/features/lookup/batch':
+                items=value.get('items',[])
+                if not items or len(items)>128:return self.fail(400,'items must contain 1 to 128 image references')
+                ids=[item['id'] for item in items];model_id=items[0]['model_id']
+                if any(item.get('model_id')!=model_id for item in items):return self.fail(400,'batch model_id must be identical')
+                status,result=proxy_json(QDRANT+'/collections/'+COLLECTION+'/points/scroll','POST',
+                    {'filter':{'must':[{'key':'model_id','match':{'value':model_id}},
+                                       {'key':'sha256','match':{'any':ids}}]},
+                     'limit':len(ids),'with_vector':True,'with_payload':True})
+                if status!=200:return self.fail(502,result)
+                found={p['payload']['sha256']:{'vector':p['vector'],'filename':p['payload'].get('filename')}
+                       for p in result.get('result',{}).get('points',[])}
+                return send_json(self,200,{'items':found,'model_id':model_id})
+            if self.path == '/v1/jobs/batch':
+                items=value.get('items',[]);model_id=value.get('model_id')
+                if not items or len(items)>128:return self.fail(400,'items must contain 1 to 128 vectors')
+                if not isinstance(model_id,str) or any(len(i.get('vector',[]))!=DIMENSION for i in items):return self.fail(400,'model_id and 512-dimensional vectors are required')
+                task_id=self.queue.submit('upsert_batch',json.dumps({'items':items,'model_id':model_id}).encode())
+                return send_json(self,202,{'job_id':task_id,'status':'queued'})
+            if self.path == '/v1/jobs/delete':
+                image_id=value.get('id')
+                if not isinstance(image_id,str) or len(image_id)!=64 or any(c not in '0123456789abcdef' for c in image_id):return self.fail(400,'invalid image id')
+                task_id=self.queue.submit('delete',json.dumps({'id':image_id}).encode())
+                return send_json(self,202,{'job_id':task_id,'status':'queued'})
+            if self.path == '/v1/jobs/delete/batch':
+                ids=value.get('ids',[])
+                if not ids or len(ids)>1000 or any(not isinstance(i,str) or len(i)!=64 or any(c not in '0123456789abcdef' for c in i) for i in ids):return self.fail(400,'ids must contain 1 to 1000 SHA256 values')
+                task_id=self.queue.submit('delete_batch',json.dumps({'ids':list(dict.fromkeys(ids))}).encode())
+                return send_json(self,202,{'job_id':task_id,'status':'queued'})
             if self.path == '/v1/features/lookup':
                 image_id=value['id'];model_id=value['model_id']
                 point=find_feature(image_id,model_id)
@@ -101,6 +148,28 @@ def run_task(kind,payload):
         status,result=proxy_json(QDRANT+'/collections/'+COLLECTION+'/points?wait=true','PUT',{'points':[point]})
         if status not in (200,201):raise RuntimeError('Qdrant upsert failed: %s'%result)
         return {'id':image_id,'indexed':True,'qdrant_write_seconds':result.get('time')}
+    if kind=='upsert_batch':
+        model_id=value['model_id'];points=[]
+        for item in value['items']:
+            image_id=item['id']
+            points.append({'id':point_id(image_id,model_id),'vector':item['vector'],
+                'payload':{'sha256':image_id,'model_id':model_id,'filename':item.get('filename',image_id)}})
+        status,result=proxy_json(QDRANT+'/collections/'+COLLECTION+'/points?wait=true','PUT',{'points':points})
+        if status not in (200,201):raise RuntimeError('Qdrant batch upsert failed: %s'%result)
+        return {'indexed':len(points),'ids':[i['payload']['sha256'] for i in points],
+                'qdrant_write_seconds':result.get('time')}
+    if kind=='delete':
+        image_id=value['id']
+        status,result=proxy_json(QDRANT+'/collections/'+COLLECTION+'/points/delete?wait=true','POST',
+            {'filter':{'must':[{'key':'sha256','match':{'value':image_id}}]}})
+        if status not in (200,201):raise RuntimeError('Qdrant delete failed: %s'%result)
+        return {'id':image_id,'deleted':True,'qdrant_delete_seconds':result.get('time')}
+    if kind=='delete_batch':
+        ids=value['ids']
+        status,result=proxy_json(QDRANT+'/collections/'+COLLECTION+'/points/delete?wait=true','POST',
+            {'filter':{'must':[{'key':'sha256','match':{'any':ids}}]}})
+        if status not in (200,201):raise RuntimeError('Qdrant batch delete failed: %s'%result)
+        return {'deleted':len(ids),'qdrant_delete_seconds':result.get('time')}
     if kind=='search':
         status,result=proxy_json(QDRANT+'/collections/'+COLLECTION+'/points/search','POST',
             {'vector':value['vector'],'limit':value['limit'],'with_payload':True,'with_vector':False,
@@ -114,6 +183,6 @@ def run_task(kind,payload):
 
 if __name__ == '__main__':
     ensure_collection()
-    Handler.queue=TaskQueue(os.environ.get('VECTOR_QUEUE_DB',os.path.join(STATE_DIR,'service_queue/vectors.sqlite3')),run_task,
+    Handler.queue=TaskQueue(os.environ.get('VECTOR_QUEUE_NAME','vectors'),run_task,
                             workers=int(os.environ.get('VECTOR_WORKERS','2')))
     serve(Handler, os.environ.get('VECTOR_PORT', '8102'), os.environ.get('VECTOR_HOST', '0.0.0.0'))

@@ -8,20 +8,36 @@ import image_store
 import threading
 from pathlib import Path
 
-from feature_engine import DEVICE, MODEL, MODEL_ID, embedding
+from feature_engine import DEVICE, MODEL, MODEL_ID, embedding, embedding_batch
 from task_queue import TaskQueue
 from device_metrics import collect
+from concurrent.futures import ThreadPoolExecutor
 
-STATE_DIR=os.environ.get('SSCD_STATE_DIR',str(Path.home()/'.local/share/sscd'))
-QUEUE_PATH=os.environ.get('FEATURE_QUEUE_DB',str(Path(STATE_DIR)/'service_queue/features.sqlite3'))
+QUEUE_NAME=os.environ.get('FEATURE_QUEUE_NAME','features')
 
 
 def run_task(kind,payload):
+    if kind=='embedding_batch':
+        items=json.loads(payload)['items'];cache=FeatureCache() 
+        ids=[item['id'] for item in items];found=cache.get_many(ids,MODEL_ID)
+        missing=[item for item in items if item['id'] not in found]
+        def download(item):
+            obj=image_store.get(item['key'])
+            try:data=obj['Body'].read()
+            finally:obj['Body'].close()
+            if hashlib.sha256(data).hexdigest()!=item['id']:raise ValueError('image checksum mismatch')
+            return item['id'],data
+        with ThreadPoolExecutor(max_workers=min(8,max(1,len(missing)))) as pool:
+            downloaded=dict(pool.map(download,missing)) if missing else {}
+        vectors=embedding_batch([downloaded[item['id']] for item in missing]) if missing else []
+        for item,vector in zip(missing,vectors):cache.put(item['id'],MODEL_ID,vector);found[item['id']]=vector
+        return {'model_id':MODEL_ID,'items':[{'id':item['id'],'vector':found[item['id']],
+            'feature_source':'cache' if item['id'] not in downloaded else 'inference'} for item in items]}
     if kind!='embedding':raise ValueError('unsupported feature task: '+kind)
     ref=json.loads(payload)
     image_id=ref.get('id') or (ref['key'][len('originals/'):] if ref['key'].startswith('originals/') else '')
     if not image_store.ID.fullmatch(image_id):raise ValueError('image SHA256 is required')
-    cache=FeatureCache(os.environ.get('FEATURE_CACHE_DB',str(Path(QUEUE_PATH).with_name('image_features.sqlite3'))))
+    cache=FeatureCache() 
     with cache.lock(image_id,MODEL_ID):
         vector=cache.get(image_id,MODEL_ID)
         source='cache'
@@ -44,5 +60,5 @@ def run_task(kind,payload):
 
 if __name__=='__main__':
     print('feature worker ready','model='+str(MODEL),'device='+DEVICE,flush=True)
-    TaskQueue(QUEUE_PATH,run_task,workers=1,telemetry_provider=collect)
+    TaskQueue(QUEUE_NAME,run_task,workers=1,telemetry_provider=collect)
     threading.Event().wait()

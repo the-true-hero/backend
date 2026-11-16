@@ -22,11 +22,11 @@ bash /mnt/e/PixivBench/run.sh --sources 500
 
 ## 在线图片添加与搜索服务
 
-在线服务由用户 API、独立特征 worker 和向量服务组成。`feature_service.py` 是轻量队列 API；独立的 `feature_worker.py` 加载 SSCD TorchScript，从共享 SQLite 队列原子领取任务，每张 GPU 绑定一个 worker；通过 `FEATURE_WORKER_DEVICES=0,1` 指定多卡并均衡分配待处理任务。`vector_service.py` 调用开源 Qdrant 做余弦索引和Top-K搜索。特征、向量操作和用户工作流各有持久化 SQLite 任务队列，存放在 `/home/z0z0r4/.local/share/sscd/service_queue/`。HTTP 请求立即返回任务ID，客户端通过 `/api/jobs/<id>` 查询状态。图库图片保存在 `originals/<SHA256>.<extension>`，Qdrant 数据持久化到 `vector_db/qdrant/`。性能指标可由 `/api/metrics` 查询，设备信息由 `/api/device` 查询。
+在线服务由用户 API、独立特征 worker 和向量服务组成。`feature_service.py` 是轻量队列 API；独立的 `feature_worker.py` 加载 SSCD TorchScript，从 Redis Streams 原子领取任务，每张 GPU 绑定一个 worker；通过 `FEATURE_WORKER_DEVICES=0,1` 指定多卡并均衡分配待处理任务。`vector_service.py` 调用开源 Qdrant 做余弦索引和Top-K搜索。Redis AOF 持久化用户、特征和向量 job；HTTP 请求立即返回任务 ID，客户端通过 `/api/jobs/<id>` 查询状态。性能指标可由 `/api/metrics` 查询，设备信息由 `/api/device` 查询。
 
 完整HTTP API、参数、任务状态和响应示例见 [API.md](API.md)。
 
-网页源文件独立保存在 `web/index.html`；用户 API 使用 FastAPI/Uvicorn，OpenAPI 文档可在 `http://127.0.0.1:8100/docs` 查看。首次部署先安装用户服务依赖：
+网页源文件保存在 `webapp/app/index.html`，并由 `webapp` 镜像打包；用户 API 使用 FastAPI/Uvicorn，OpenAPI 文档可在 `http://127.0.0.1:8100/docs` 查看。首次部署先安装用户服务依赖：
 
 ```sh
 /home/z0z0r4/miniconda3/envs/d2l/bin/python -m pip install -r /home/z0z0r4/projects/SSCD/requirements-services.txt

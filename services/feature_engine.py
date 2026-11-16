@@ -22,13 +22,24 @@ TRANSFORM = transforms.Compose([
 
 
 def embedding(data):
-    with Image.open(io.BytesIO(data)) as source:
-        image = ImageOps.exif_transpose(source).convert('RGBA')
-        image = Image.alpha_composite(Image.new('RGBA', image.size, 'white'), image).convert('RGB')
-    tensor = TRANSFORM(image).unsqueeze(0).to(DEVICE)
+    return embedding_batch([data])[0]
+
+
+def embedding_batch(data_items):
+    tensors=[]
+    for data in data_items:
+        with Image.open(io.BytesIO(data)) as source:
+            image=ImageOps.exif_transpose(source).convert('RGBA')
+            image=Image.alpha_composite(Image.new('RGBA',image.size,'white'),image).convert('RGB')
+            tensors.append(TRANSFORM(image))
+    groups={}
+    for index,tensor in enumerate(tensors):groups.setdefault(tuple(tensor.shape),[]).append((index,tensor))
+    results=[None]*len(tensors)
     with torch.inference_mode():
-        vector = torch.nn.functional.normalize(MODEL_OBJECT(tensor)[0].float(), dim=0)
-    result = vector.cpu().tolist()
-    if len(result) != 512 or not all(map(lambda x: abs(x) < float('inf'), result)):
-        raise ValueError('Model returned an invalid 512-dimensional vector')
-    return result
+        for group in groups.values():
+            tensor=torch.stack([item[1] for item in group]).to(DEVICE)
+            vectors=torch.nn.functional.normalize(MODEL_OBJECT(tensor).float(),dim=1).cpu().tolist()
+            for (index,_),vector in zip(group,vectors):results[index]=vector
+    if any(len(v)!=512 or not all(map(lambda x:abs(x)<float('inf'),v)) for v in results):
+        raise ValueError('Model returned invalid 512-dimensional embeddings')
+    return results
