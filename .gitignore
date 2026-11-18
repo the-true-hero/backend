@@ -16,6 +16,8 @@ migration-runs/
 eval/results/
 **/__pycache__/
 *.py[cod]
+*.egg-info/
+shared/build/
 *.partial
 
 # Local model files are provisioned separately (large binary artifacts)
@@ -25,3 +27,6 @@ eval/results/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Benchmark vector snapshots (reports remain tracked)
+performance/*.npy

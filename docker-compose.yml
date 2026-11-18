@@ -12,41 +12,23 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-  query:
-    build: ./query
-    image: sscd-query:1.0
-    restart: unless-stopped
-    environment:
-      QDRANT_URL: http://qdrant:6333
-      REDIS_URL: redis://redis:6379/0
-      VECTOR_QUEUE_NAME: vectors
-      VECTOR_HOST: 0.0.0.0
-    ports:
-      - "127.0.0.1:8102:8102"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8102/health', timeout=3).read()"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
-    depends_on:
-      qdrant:
-        condition: service_started
-      redis:
-        condition: service_healthy
   webapp:
-    build: ./webapp
+    stop_grace_period: 40s
+    build:
+      context: .
+      dockerfile: webapp/Dockerfile
     image: sscd-webapp:1.0
     restart: unless-stopped
     environment:
-      FEATURE_URL: http://embed-api:8101
-      VECTOR_URL: http://query:8102
+      FEATURE_QUEUE_NAME: features
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-sscd_images}
       REDIS_URL: redis://redis:6379/0
       USER_QUEUE_NAME: user
-      USER_WORKERS: ${USER_WORKERS:-8}
+      USER_WORKERS: ${USER_WORKERS:-16}
       USER_HOST: 0.0.0.0
       S3_ENDPOINT_URL: http://seaweed-s3:8333
-      S3_BUCKET: sscd-images
+      S3_BUCKET: ${S3_BUCKET:-sscd-images}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
     extra_hosts:
@@ -60,33 +42,55 @@ services:
       retries: 3
       start_period: 20s
     depends_on:
-      query:
+      qdrant:
+        condition: service_started
+      embed-worker:
         condition: service_healthy
-      embed-api:
-        condition: service_healthy
+        restart: true
       redis:
         condition: service_healthy
-  embed-api:
-    build: ./embed
+  embed-worker:
+    build:
+      context: .
+      dockerfile: embed/Dockerfile
     image: sscd-embed:1.0
+    command: ["python", "-m", "embed.worker"]
     restart: unless-stopped
-    command: ["python", "feature_service.py"]
+    stop_grace_period: 40s
     environment:
       REDIS_URL: redis://redis:6379/0
       FEATURE_QUEUE_NAME: features
-      FEATURE_HOST: 0.0.0.0
-      FEATURE_WORKERS: "0"
-    ports:
-      - "127.0.0.1:8101:8101"
+      SSCD_PREPROCESSING: ${SSCD_PREPROCESSING:-small_288}
+      SSCD_DEVICE: cuda:0
+      SSCD_TORCH_THREADS: ${SSCD_TORCH_THREADS:-1}
+      SSCD_PREPROCESS_WORKERS: ${SSCD_PREPROCESS_WORKERS:-8}
+      SSCD_PREFETCH: ${SSCD_PREFETCH:-16}
+      SSCD_INFERENCE_BATCH: ${SSCD_INFERENCE_BATCH:-8}
+      SSCD_INFERENCE_CONCURRENCY: ${SSCD_INFERENCE_CONCURRENCY:-8}
+      FEATURE_TASK_CONCURRENCY: ${FEATURE_TASK_CONCURRENCY:-16}
+      SSCD_OPTIMIZE_INFERENCE: ${SSCD_OPTIMIZE_INFERENCE:-1}
+      S3_ENDPOINT_URL: http://seaweed-s3:8333
+      S3_BUCKET: ${S3_BUCKET:-sscd-images}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${EMBED_GPU_DEVICE:-0}"]
+              capabilities: [gpu]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8101/health', timeout=3).read()"]
-      interval: 15s
+      test: ["CMD", "python", "-m", "embed.health"]
+      interval: 10s
       timeout: 5s
       retries: 3
-      start_period: 30s
+      start_period: 60s
     depends_on:
       redis:
         condition: service_healthy
+      seaweed-s3:
+        condition: service_started
   qdrant:
     image: qdrant/qdrant:latest
     restart: unless-stopped

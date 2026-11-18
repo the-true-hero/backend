@@ -5,16 +5,22 @@
 | Service | Base URL |
 |---|---|
 | User API | `http://127.0.0.1:8100` |
-| Feature API | `http://127.0.0.1:8101` |
-| Query API | `http://127.0.0.1:8102` |
 
 All endpoints accept and return JSON unless stated otherwise. User image endpoints use `multipart/form-data`.
+
+## Pydantic contracts
+
+Request and response models live in `webapp/app/schemas.py`. Workflow operations construct and return their result models directly; invalid results fail during task execution. `webapp/app/tasks.py` converts these models to JSON-compatible dictionaries at the Redis boundary using `model_dump(mode="json", exclude_unset=True)`. All JSON success responses use FastAPI `response_model` validation and expose their nested schemas in `/openapi.json` and `/docs`, including job results, queue metrics and host/GPU telemetry. File uploads retain FastAPI multipart `UploadFile` fields; image downloads remain binary streams.
+
+Deletion requests validate SHA256 IDs and batch size before queue submission. Single deletion accepts the legacy `image_id` alias; batch deletion deduplicates IDs. Invalid deletion bodies and image IDs retain HTTP 400; other FastAPI parameter/upload validation retains HTTP 422. Existing 404, 413 and 503 responses retain their envelopes. Missing optional fields are omitted rather than added as nulls.
+
+Persisted jobs with the earlier `vector_worker_seconds` timing field use an explicit legacy timing model. Current jobs use `vector_seconds`; reading history does not rename its timing fields.
 
 ## User API
 
 ### `GET /health`
 
-Returns service status and downstream URLs.
+Returns dependency health, `vector_backend=qdrant`, collection, dimension, `feature_transport=redis-streams`, and the live GPU worker model ID.
 
 ### `GET /api/stats`
 
@@ -26,7 +32,7 @@ Returns host CPU, memory, and GPU information.
 
 ### `GET /api/metrics`
 
-Returns user, feature, and query queue metrics plus device metrics.
+Returns user and feature queue metrics, Qdrant collection statistics, and device metrics. Vector operations execute directly inside the webapp workflow; there is no vector queue.
 
 ### `POST /api/add`
 
@@ -70,7 +76,7 @@ Response `202`: `{"job_id":"<id>","status":"queued"}`.
 
 ### `POST /api/delete`
 
-Delete an image, all its model vectors, and feature cache entries. JSON body:
+Delete an image and all its model vectors. JSON body:
 
 ```json
 {"id":"<64-character SHA256>"}
@@ -108,134 +114,28 @@ Returns job state and result.
 
 `duration_seconds` measures server job execution. It excludes client-side file reading and upload time. Status is `queued`, `running`, `completed`, or `failed`.
 
+### `GET /api/jobs/{job_id}/wait?timeout=25`
+
+Wait for completion using Redis Stream notifications. Timeout is clamped to 1–900 seconds and returns the latest state; missing jobs return 404. The browser uses this endpoint immediately after submission, without a fixed polling delay.
+
 ### `GET /image/{image_id}`
 
 Returns original image bytes for a 64-character SHA256 ID. Returns `404` if absent.
 
-## Feature API
+## Feature tasks over Redis
 
-### `GET /health`
+There is no embed HTTP API or port 8101. `webapp.app.feature_client.FeatureClient` validates and submits feature tasks directly to the `features` Redis Stream. The GPU worker validates the expected model ID before loading images. Metadata (protocol version, model ID, preprocessing and dimension) is published with live worker heartbeats; absent or inconsistent workers cause a failure instead of reusing stale metadata.
 
-Returns model ID, device, dimensions, and queue status.
+A task contains `model_id` and 1–128 `items` with SHA256 `id` and an `originals/` or `queries/` S3 key. Results contain the same model ID and ordered items with finite 512-dimensional vectors. Indexed features are reused through Qdrant; the embed worker only shares in-flight computation.
 
-### `GET /v1/metrics`
+Results and completion events commit in one Redis transaction. Each waiter reads the completion stream independently, so concurrent and late waiters receive the durable result. Feature results and completion streams expire after one hour.
 
-Returns feature queue and worker metrics.
+## Vector operations inside webapp
 
-### `POST /v1/features/lookup`
+The webapp backend calls Qdrant directly for lookup, search, upsert and deletion. There is no standalone vector API, port 8102 or vector task queue. User workflows remain asynchronous and are observed through `/api/jobs/{job_id}` and `/wait`.
 
-Look up a cached feature. JSON body:
+`webapp/app/qdrant.py` owns Qdrant transport and collection startup. `webapp/app/vector_repository.py` owns image/model-scoped operations and validates IDs, model IDs and finite 512-dimensional vectors before sending requests. Configure `QDRANT_URL` and optionally `QDRANT_COLLECTION` (default `sscd_images`) on webapp. Existing collections and model-scoped point IDs remain compatible.
 
-```json
-{"id":"<image SHA256>","model_id":"<model ID>"}
-```
+Add/search result timing uses `vector_seconds` for the local repository call, replacing `vector_worker_seconds`. Qdrant's own `qdrant_write_seconds` and `qdrant_search_seconds` remain available. Workflow workers bound vector-operation concurrency through `USER_WORKERS`.
 
-Returns `vector` or `null`.
-
-### `POST /v1/features/lookup/batch`
-
-Look up up to 128 cached features. JSON body:
-
-```json
-{"model_id":"<model ID>","items":[{"id":"<image SHA256>"}]}
-```
-
-Response maps image IDs to vectors in `items`.
-
-### `POST /v1/features/delete`
-
-Delete cached features for one image. JSON body: `{"id":"<image SHA256>"}`.
-
-### `POST /v1/features/delete/batch`
-
-Delete cached features for 1–1000 images. JSON body: `{"ids":["<image SHA256>"]}`.
-
-### `POST /v1/jobs`
-
-Submit one feature job. JSON body: `{"id":"<image SHA256>","key":"originals/<image SHA256>"}`.
-
-Response `202`: `{"job_id":"<id>","status":"queued"}`.
-
-### `POST /v1/jobs/batch`
-
-Submit 1–128 feature items in one job. JSON body:
-
-```json
-{"items":[{"id":"<image SHA256>","key":"originals/<image SHA256>"}]}
-```
-
-Response `202`: `{"job_id":"<id>","status":"queued"}`.
-
-### `GET /v1/jobs/{job_id}` · `GET /v1/jobs/{job_id}/wait`
-
-Get a feature job or wait for completion. The wait endpoint accepts optional `timeout` seconds (1–900).
-
-## Query API
-
-### `GET /health`
-
-Returns Qdrant collection and vector dimensions.
-
-### `GET /v1/stats`
-
-Returns collection point and index counts.
-
-### `GET /v1/metrics`
-
-Returns query queue and collection metrics.
-
-### `POST /v1/features/lookup`
-
-Look up an indexed vector for an image and model. JSON body:
-
-```json
-{"id":"<image SHA256>","model_id":"<model ID>"}
-```
-
-Returns `vector` or `null`.
-
-### `POST /v1/features/lookup/batch`
-
-Look up up to 128 image vectors for one model. JSON body:
-
-```json
-{"items":[{"id":"<image SHA256>","model_id":"<model ID>"}]}
-```
-
-### `POST /v1/jobs`
-
-Submit one vector operation.
-
-Upsert:
-
-```json
-{"operation":"upsert","id":"<image SHA256>","filename":"image.jpg","model_id":"<model ID>","vector":[0.1,"…512 values…"]}
-```
-
-Search:
-
-```json
-{"operation":"search","model_id":"<model ID>","vector":[0.1,"…512 values…"],"limit":10}
-```
-
-Response `202`: `{"job_id":"<id>","status":"queued"}`.
-
-### `POST /v1/jobs/batch`
-
-Upsert 1–128 vectors for one model. JSON body:
-
-```json
-{"model_id":"<model ID>","items":[{"id":"<image SHA256>","filename":"image.jpg","vector":[0.1,"…512 values…"]}]}
-```
-
-### `POST /v1/jobs/delete`
-
-Delete all model vectors for one image. JSON body: `{"id":"<image SHA256>"}`.
-
-### `POST /v1/jobs/delete/batch`
-
-Delete vectors for 1–1000 images. JSON body: `{"ids":["<image SHA256>"]}`.
-
-### `GET /v1/jobs/{job_id}` · `GET /v1/jobs/{job_id}/wait`
-
-Get a query job or wait for completion. The wait endpoint accepts optional `timeout` seconds (1–900).
+Feature results expire after one hour; user workflow results normally expire after 30 days. Search query objects are cleaned up after their workflow result is persisted. Failed Qdrant operations fail the parent workflow; originals are deleted only after vector deletion succeeds.

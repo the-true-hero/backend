@@ -211,7 +211,6 @@
         const d = await r.json();
         if (!r.ok) throw Error(d.error || r.statusText);
         const feature = d.feature.queue,
-          vector = d.vector.queue,
           user = d.user.queue,
           collection = d.vector.collection;
         taskMetrics.replaceChildren(
@@ -222,11 +221,6 @@
           card("特征生成任务", [
             `${feature.counts.running} 个进行中`,
             `${feature.counts.queued} 个等待中`,
-          ]),
-          card("向量数据库任务", [
-            `${vector.counts.running} 个进行中`,
-            `${vector.counts.queued} 个等待中`,
-            `Qdrant 检索耗时 P95：${vector.p95_duration_seconds == null ? "暂无样本" : (vector.p95_duration_seconds * 1000).toFixed(1) + " ms"}`,
           ]),
         );
         const instances = [
@@ -352,8 +346,7 @@
           if (!r.ok) throw Error(queued.error || r.statusText);
           let d;
           while (true) {
-            await new Promise((resolve) => setTimeout(resolve, 500));
-            const poll = await fetch("/api/jobs/" + queued.job_id);
+            const poll = await fetch("/api/jobs/" + queued.job_id + "/wait?timeout=25");
             const job = await poll.json();
             if (!poll.ok) throw Error(job.error || poll.statusText);
             if (job.status === "failed") throw Error(job.error || "任务失败");
