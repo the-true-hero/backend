@@ -1,4 +1,4 @@
-# SSCD REST API
+# truehero REST API
 
 ## Base URLs
 
@@ -134,7 +134,7 @@ Results and completion events commit in one Redis transaction. Each waiter reads
 
 The webapp backend calls Qdrant directly for lookup, search, upsert and deletion. There is no standalone vector API, port 8102 or vector task queue. User workflows remain asynchronous and are observed through `/api/jobs/{job_id}` and `/wait`.
 
-`webapp/app/qdrant.py` owns Qdrant transport and collection startup. `webapp/app/vector_repository.py` owns image/model-scoped operations and validates IDs, model IDs and finite 512-dimensional vectors before sending requests. Configure `QDRANT_URL` and optionally `QDRANT_COLLECTION` (default `sscd_images`) on webapp. Existing collections and model-scoped point IDs remain compatible.
+`webapp/app/qdrant.py` owns Qdrant transport and collection startup. `webapp/app/vector_repository.py` owns image/model-scoped operations and validates IDs, model IDs and finite 512-dimensional vectors before sending requests. Configure `QDRANT_URL` and optionally `QDRANT_COLLECTION` (default `truehero_images`) on webapp. Existing collections and model-scoped point IDs remain compatible.
 
 Add/search result timing uses `vector_seconds` for the local repository call, replacing `vector_worker_seconds`. Qdrant's own `qdrant_write_seconds` and `qdrant_search_seconds` remain available. Workflow workers bound vector-operation concurrency through `USER_WORKERS`.
 

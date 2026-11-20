@@ -2,9 +2,9 @@
 
 from typing import Optional
 
-from sscd.features import FeatureMetadata, InferenceRequest, InferenceResult
-from sscd.task_queue.producer import TaskProducer
-from sscd.task_queue.types import TaskRecord
+from truehero.features import FeatureMetadata, InferenceRequest, InferenceResult
+from truehero.task_queue.producer import TaskProducer
+from truehero.task_queue.types import TaskRecord
 
 
 class FeatureClient:

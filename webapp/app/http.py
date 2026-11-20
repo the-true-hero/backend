@@ -10,8 +10,8 @@ from urllib.request import urlopen
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
-from sscd.task_queue.producer import TaskProducer
-from sscd.task_queue.types import TaskRecord
+from truehero.task_queue.producer import TaskProducer
+from truehero.task_queue.types import TaskRecord
 
 
 def json_response(status: int, value: Any) -> JSONResponse:

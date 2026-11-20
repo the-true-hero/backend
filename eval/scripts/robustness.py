@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import math
+import os
 import random
 import time
 from pathlib import Path
@@ -293,14 +294,14 @@ def main():
             Path(__file__).resolve().parents[1] / "results/baseline/config.json"
         ).read_text()
     )
-    assert config["gallery_n"] == len(G) == len(gids)
-    assert (
-        hashlib.sha256(
-            (BASE / "sscd_disc_mixup.torchscript.pt").read_bytes()
-        ).hexdigest()
-        == config["model_sha256"]
+    model_path = (
+        Path(os.environ["TRUEHERO_MODEL"])
+        if "TRUEHERO_MODEL" in os.environ
+        else BASE.parent / "embed" / "embed" / "sscd_disc_mixup.torchscript.pt"
     )
-    model = torch.jit.load(str(BASE / "sscd_disc_mixup.torchscript.pt")).cuda().eval()
+    assert config["gallery_n"] == len(G) == len(gids)
+    assert hashlib.sha256(model_path.read_bytes()).hexdigest() == config["model_sha256"]
+    model = torch.jit.load(str(model_path)).cuda().eval()
     if (OUT / "queries.npy").exists():
         Q = np.load(OUT / "queries.npy")
         H = np.load(OUT / "query_phash.npy")

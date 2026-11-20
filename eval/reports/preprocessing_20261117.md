@@ -121,4 +121,4 @@ CUDA 分配峰值仅指 PyTorch 进程分配器，不含驱动/context、同卡�
 - 并发补充：`eval/scripts/compare_preprocessing_concurrency.py`。
 - 汇总程序：`eval/scripts/report_preprocessing.py`。
 - 原始结果目录：`eval/results/preprocessing_20261117`，含 config、manifest、逐轮性能、向量快照、逐条件 CSV 和完整 results.json。
-- 所有特征提取均在 `sscd-embed:1.0` GPU 容器中执行；具体挂载/参数见 `eval/README.md`。
+- 所有特征提取均在 `truehero-embed:1.0` GPU 容器中执行；具体挂载/参数见 `eval/README.md`。

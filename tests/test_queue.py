@@ -1,4 +1,4 @@
-"""Redis integration checks; use an isolated Redis via SSCD_TEST_REDIS_URL."""
+"""Redis integration checks; use an isolated Redis via TRUEHERO_TEST_REDIS_URL."""
 
 import os
 import threading
@@ -8,8 +8,9 @@ import uuid
 from unittest.mock import patch
 
 import redis
-from sscd.task_queue.consumer import TaskConsumer
-from sscd.task_queue.producer import TaskProducer
+from truehero.settings import queue_key_prefix
+from truehero.task_queue.consumer import TaskConsumer
+from truehero.task_queue.producer import TaskProducer
 
 
 def eventually(predicate, timeout=5):
@@ -23,13 +24,13 @@ def eventually(predicate, timeout=5):
 
 
 @unittest.skipUnless(
-    os.environ.get("SSCD_TEST_REDIS_URL"),
-    "set SSCD_TEST_REDIS_URL to an isolated Redis",
+    os.environ.get("TRUEHERO_TEST_REDIS_URL"),
+    "set TRUEHERO_TEST_REDIS_URL to an isolated Redis",
 )
 class QueueTests(unittest.TestCase):
     def setUp(self):
         self.client = redis.Redis.from_url(
-            os.environ["SSCD_TEST_REDIS_URL"], decode_responses=True
+            os.environ["TRUEHERO_TEST_REDIS_URL"], decode_responses=True
         )
         self.name = "review-" + uuid.uuid4().hex
         self.queues = []
@@ -40,7 +41,7 @@ class QueueTests(unittest.TestCase):
             self.assertTrue(consumer.close(timeout=5))
         for queue in self.queues:
             queue.close()
-        keys = list(self.client.scan_iter(match="sscd:" + self.name + ":*"))
+        keys = list(self.client.scan_iter(match=queue_key_prefix(self.name) + ":*"))
         if keys:
             self.client.delete(*keys)
         self.client.close()
@@ -203,8 +204,8 @@ class QueueTests(unittest.TestCase):
             queue.submit("echo", b"closed")
 
     def test_feature_client_stream_roundtrip_and_stale_metadata(self):
-        from sscd.features import FeatureMetadata, InferenceRequest
-        from sscd.settings import QueueSettings
+        from truehero.features import FeatureMetadata, InferenceRequest
+        from truehero.settings import QueueSettings
 
         from webapp.app.feature_client import FeatureClient
 
@@ -373,7 +374,7 @@ class QueueTests(unittest.TestCase):
                 raise RuntimeError("test stalled")
             return "ok"
 
-        with patch("sscd.task_queue.consumer.HEARTBEAT_SECONDS", 0.03):
+        with patch("truehero.task_queue.consumer.HEARTBEAT_SECONDS", 0.03):
             queue = self.queue(handle, workers=1)
             first = eventually(
                 lambda: queue.monitor.metrics(include_workers=True)["workers"]
@@ -409,7 +410,7 @@ class QueueTests(unittest.TestCase):
             [message_id],
             idle=1000,
         )
-        with patch("sscd.task_queue.consumer.RECLAIM_IDLE_MS", 10):
+        with patch("truehero.task_queue.consumer.RECLAIM_IDLE_MS", 10):
             worker = self.queue(lambda *args: "recovered", workers=1)
             eventually(lambda: worker.get(task_id)["status"] == "completed")
             self.assertEqual(worker.get(task_id)["result"], "recovered")

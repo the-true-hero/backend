@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock
 
 from pydantic import ValidationError
-from sscd.features import FeatureMetadata, InferenceRequest
+from truehero.features import FeatureMetadata, InferenceRequest
 
 from webapp.app.feature_client import FeatureClient
 

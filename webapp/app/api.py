@@ -17,12 +17,12 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from sscd.schemas import ImageID
-from sscd.storage import S3Client
-from sscd.task_queue.consumer import TaskConsumer
-from sscd.task_queue.producer import TaskProducer
-from sscd.telemetry import DeviceMetricsCollector
 from starlette.concurrency import run_in_threadpool
+from truehero.schemas import ImageID
+from truehero.storage import S3Client
+from truehero.task_queue.consumer import TaskConsumer
+from truehero.task_queue.producer import TaskProducer
+from truehero.telemetry import DeviceMetricsCollector
 
 from webapp.app.config import settings
 from webapp.app.feature_client import FeatureClient
@@ -108,7 +108,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
                 await run_in_threadpool(IMAGE_STORE.close)
 
 
-app = FastAPI(title="SSCD Image Search API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="truehero Image Search API", version="1.0.0", lifespan=lifespan)
 
 
 @app.exception_handler(RequestValidationError)

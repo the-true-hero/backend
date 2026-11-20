@@ -12,7 +12,7 @@ eval/
     └── expanded_0041/       # 0041 扩库实验缓存
 ```
 
-项目根目录的 `pipeline.py` 与 `processing.py` 是兼容入口，`/mnt/e/PixivBench/run.sh` 仍通过它们启动统一评估。实际实现位于 `scripts/pipeline.py` 和 `scripts/processing.py`。包含本地导入步骤的旧扩库脚本已移至 `migration/legacy/scale_evaluate.py.txt`，原入口撤销。数据导入统一使用独立的 [migration 项目](../migration/README.md)，评测目录不再提供导入工具。运行日志属于临时记录，不归档在本目录。
+统一评估的入口是 `eval/scripts/pipeline.py`，变换实现位于 `eval/scripts/processing.py`。在宿主机运行评估时，默认从同级 embed 仓库的 `embed/` 下读取模型，也可以用 `TRUEHERO_MODEL` 指定路径。包含本地导入步骤的旧扩库脚本已移至 `migration/legacy/scale_evaluate.py.txt`，原入口撤销。数据导入统一使用独立的 [migration 项目](../migration/README.md)，评测目录不再提供导入工具。运行日志属于临时记录，不归档在本目录。
 
 旧本地目录扫描器 `catalog.py` 已移至 `scripts/catalog.py`，仅供历史离线评测使用；在线服务与 migration 项目均不依赖此模块。
 
@@ -25,7 +25,7 @@ eval/
 
 性能测试使用同一组预读图片、生产推理流水线、每任务最多 128 张、batch 上限 8；每方案预热后重复三轮并交错次序。另测单张延迟，记录实际 forward 批量及 PyTorch CUDA 分配/保留峰值。计时不包括 S3、Redis 和 Qdrant，不能代表线上端到端吞吐。
 
-复现时使用 `sscd-embed:1.0`，将项目挂载到 `/repo`、原图目录只读挂载到 `/dataset`，结果目录可写挂载到 `/results`；设置 `PYTHONPATH=/repo:/repo/shared:/app`、`SSCD_DEVICE=cuda:0`、`SSCD_INFERENCE_CONCURRENCY=1`、`OPENBLAS_NUM_THREADS=4`，以 `--gpus device=0 --network none` 运行：
+复现时使用 `truehero-embed:1.0`，将项目挂载到 `/repo`、原图目录只读挂载到 `/dataset`，结果目录可写挂载到 `/results`；设置 `PYTHONPATH=/repo:/repo/shared:/app`、`TRUEHERO_DEVICE=cuda:0`、`TRUEHERO_INFERENCE_CONCURRENCY=1`、`OPENBLAS_NUM_THREADS=4`，以 `--gpus device=0 --network none` 运行：
 
 ```sh
 python -u -m eval.scripts.compare_preprocessing

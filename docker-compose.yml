@@ -1,3 +1,5 @@
+name: truehero
+
 services:
   redis:
     image: redis:7.4-alpine
@@ -16,19 +18,19 @@ services:
     stop_grace_period: 40s
     build:
       context: .
-      dockerfile: webapp/Dockerfile
-    image: sscd-webapp:1.0
+    image: truehero-webapp:1.0
     restart: unless-stopped
     environment:
       FEATURE_QUEUE_NAME: features
       QDRANT_URL: http://qdrant:6333
-      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-sscd_images}
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-truehero_images}
       REDIS_URL: redis://redis:6379/0
+      REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-truehero}
       USER_QUEUE_NAME: user
       USER_WORKERS: ${USER_WORKERS:-16}
       USER_HOST: 0.0.0.0
       S3_ENDPOINT_URL: http://seaweed-s3:8333
-      S3_BUCKET: ${S3_BUCKET:-sscd-images}
+      S3_BUCKET: ${S3_BUCKET:-truehero-images}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
     extra_hosts:
@@ -51,26 +53,26 @@ services:
         condition: service_healthy
   embed-worker:
     build:
-      context: .
-      dockerfile: embed/Dockerfile
-    image: sscd-embed:1.0
+      context: ${EMBED_REPO_DIR:-../embed}
+    image: truehero-embed:1.0
     command: ["python", "-m", "embed.worker"]
     restart: unless-stopped
     stop_grace_period: 40s
     environment:
       REDIS_URL: redis://redis:6379/0
+      REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-truehero}
       FEATURE_QUEUE_NAME: features
-      SSCD_PREPROCESSING: ${SSCD_PREPROCESSING:-small_288}
-      SSCD_DEVICE: cuda:0
-      SSCD_TORCH_THREADS: ${SSCD_TORCH_THREADS:-1}
-      SSCD_PREPROCESS_WORKERS: ${SSCD_PREPROCESS_WORKERS:-8}
-      SSCD_PREFETCH: ${SSCD_PREFETCH:-16}
-      SSCD_INFERENCE_BATCH: ${SSCD_INFERENCE_BATCH:-8}
-      SSCD_INFERENCE_CONCURRENCY: ${SSCD_INFERENCE_CONCURRENCY:-8}
+      TRUEHERO_PREPROCESSING: ${TRUEHERO_PREPROCESSING:-small_288}
+      TRUEHERO_DEVICE: cuda:0
+      TRUEHERO_TORCH_THREADS: ${TRUEHERO_TORCH_THREADS:-1}
+      TRUEHERO_PREPROCESS_WORKERS: ${TRUEHERO_PREPROCESS_WORKERS:-8}
+      TRUEHERO_PREFETCH: ${TRUEHERO_PREFETCH:-16}
+      TRUEHERO_INFERENCE_BATCH: ${TRUEHERO_INFERENCE_BATCH:-8}
+      TRUEHERO_INFERENCE_CONCURRENCY: ${TRUEHERO_INFERENCE_CONCURRENCY:-8}
       FEATURE_TASK_CONCURRENCY: ${FEATURE_TASK_CONCURRENCY:-16}
-      SSCD_OPTIMIZE_INFERENCE: ${SSCD_OPTIMIZE_INFERENCE:-1}
+      TRUEHERO_OPTIMIZE_INFERENCE: ${TRUEHERO_OPTIMIZE_INFERENCE:-1}
       S3_ENDPOINT_URL: http://seaweed-s3:8333
-      S3_BUCKET: ${S3_BUCKET:-sscd-images}
+      S3_BUCKET: ${S3_BUCKET:-truehero-images}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
     deploy:

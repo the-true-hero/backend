@@ -6,6 +6,7 @@ import csv
 import hashlib
 import json
 import math
+import os
 import random
 import time
 from pathlib import Path
@@ -254,7 +255,16 @@ def main():
         "--output", type=Path, default=EVAL_ROOT / "results" / "baseline"
     )
     parser.add_argument(
-        "--model", type=Path, default=PROJECT_ROOT / "sscd_disc_mixup.torchscript.pt"
+        "--model",
+        type=Path,
+        default=(
+            Path(os.environ["TRUEHERO_MODEL"])
+            if "TRUEHERO_MODEL" in os.environ
+            else PROJECT_ROOT.parent
+            / "embed"
+            / "embed"
+            / "sscd_disc_mixup.torchscript.pt"
+        ),
     )
     parser.add_argument("--sources", type=int, default=100)
     parser.add_argument("--seed", type=int, default=20261114)

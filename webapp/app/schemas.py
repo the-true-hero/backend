@@ -3,8 +3,8 @@
 from typing import Annotated, Literal, Optional, Union
 
 from pydantic import AliasChoices, BaseModel, Field, field_validator, model_validator
-from sscd.features import FeatureMetadata
-from sscd.schemas import ImageID, ModelID
+from truehero.features import FeatureMetadata
+from truehero.schemas import ImageID, ModelID
 
 
 class DeleteImageRequest(BaseModel):

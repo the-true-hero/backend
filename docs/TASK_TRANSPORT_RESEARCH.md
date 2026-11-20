@@ -16,7 +16,7 @@
 
 - 队列底层已经是 Redis Streams；HTTP 服务是任务提交/结果获取的包装。消费者使用 `XREADGROUP BLOCK 1000`，新任务到来会唤醒消费者，`1000` 不代表固定等待一秒。
 - `webapp/app/workflows.py` 对每个特征/向量子任务先 HTTP POST，再 HTTP GET `/wait`。这是一次 HTTP 长等待，100ms 的状态轮询发生在服务端，不是每 100ms 再发一个 HTTP 请求。
-- `shared/sscd/http.py` 的 `wait_for_job` 每 100ms 查询结果。
+- `shared/truehero/http.py` 的 `wait_for_job` 每 100ms 查询结果。
 - 冷添加串行经过特征子队列和向量子队列，每段都可能产生一次结果确认延迟；命中已有向量的搜索跳过推理，但仍有向量搜索子队列。
 - 网页 `webapp/app/index.html` 在首次查询任务前就先等 500ms，后续也是 500ms。导入器为 250ms。只优化内部链路，网页体感仍会受这个等待限制。
 

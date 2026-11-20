@@ -19,10 +19,10 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 from fastapi import FastAPI
-from sscd.task_queue.consumer import TaskConsumer
-from sscd.task_queue.producer import TaskProducer
-from sscd.task_queue.types import TERMINAL_STATES
 from starlette.concurrency import run_in_threadpool
+from truehero.task_queue.consumer import TaskConsumer
+from truehero.task_queue.producer import TaskProducer
+from truehero.task_queue.types import TERMINAL_STATES
 
 from webapp.app.http import wait_for_job
 

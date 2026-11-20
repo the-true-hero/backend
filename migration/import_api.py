@@ -62,7 +62,7 @@ def upload_payload(source_name, data, api, task_timeout):
         raise ValueError("empty image")
     suffix = Path(source_name).suffix.lower()
     name = "image" + suffix
-    boundary = "sscd-" + uuid.uuid4().hex
+    boundary = "truehero-" + uuid.uuid4().hex
     head = (
         f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{name}"\r\n'
         f'Content-Type: {mimetypes.guess_type(name)[0] or "application/octet-stream"}\r\n\r\n'
@@ -150,7 +150,7 @@ def upload_batch(batch, api, task_timeout):
         valid.append((name, data))
     if not valid:
         return rows
-    boundary = "sscd-" + uuid.uuid4().hex
+    boundary = "truehero-" + uuid.uuid4().hex
     parts = []
     for name, data in valid:
         filename = "image" + Path(name).suffix.lower()

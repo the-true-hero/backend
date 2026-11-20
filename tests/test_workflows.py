@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from sscd.storage import S3Client
+from truehero.storage import S3Client
 
 from webapp.app.schemas import (
     AddResult,

@@ -4,6 +4,7 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import random
 import tarfile
 import time
@@ -183,10 +184,13 @@ def main():
     torch.set_num_threads(4)
     torch._C._jit_set_profiling_executor(False)
     torch._C._jit_set_profiling_mode(False)
-    model = torch.jit.load(str(BASE / "sscd_disc_mixup.torchscript.pt")).cuda().eval()
-    model_hash = hashlib.sha256(
-        (BASE / "sscd_disc_mixup.torchscript.pt").read_bytes()
-    ).hexdigest()
+    model_path = (
+        Path(os.environ["TRUEHERO_MODEL"])
+        if "TRUEHERO_MODEL" in os.environ
+        else BASE.parent / "embed" / "embed" / "sscd_disc_mixup.torchscript.pt"
+    )
+    model = torch.jit.load(str(model_path)).cuda().eval()
+    model_hash = hashlib.sha256(model_path.read_bytes()).hexdigest()
     entries = []
     parts = []
     # Storage adapters only: every registered image is a gallery and query-source candidate.

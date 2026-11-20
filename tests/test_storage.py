@@ -5,8 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock, patch
 
 from botocore.exceptions import ClientError
-from sscd.settings import StorageSettings
-from sscd.storage import S3Client
+from truehero.settings import StorageSettings
+from truehero.storage import S3Client
 
 
 class StorageTests(unittest.TestCase):
@@ -17,7 +17,7 @@ class StorageTests(unittest.TestCase):
         sdk = Mock()
         sdk.get_object.return_value = {"Body": b"image"}
         with (
-            patch("sscd.storage.boto3.client", return_value=sdk) as create,
+            patch("truehero.storage.boto3.client", return_value=sdk) as create,
             patch.object(
                 StorageSettings, "from_env", return_value=self.settings
             ) as load,
@@ -47,7 +47,7 @@ class StorageTests(unittest.TestCase):
         first_sdk, second_sdk = Mock(), Mock()
         other = StorageSettings("http://other-s3", "other-images", "us-west-2")
         with patch(
-            "sscd.storage.boto3.client", side_effect=[first_sdk, second_sdk]
+            "truehero.storage.boto3.client", side_effect=[first_sdk, second_sdk]
         ) as create:
             first, second = S3Client(self.settings), S3Client(other)
             first.get("a")
@@ -68,7 +68,7 @@ class StorageTests(unittest.TestCase):
             second.close()
 
     def test_close_is_idempotent_and_closed_instances_reject_io(self):
-        with patch("sscd.storage.boto3.client") as create:
+        with patch("truehero.storage.boto3.client") as create:
             store = S3Client(self.settings)
             store.connect()
             store.close()
@@ -81,7 +81,7 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(create.call_count, 1)
 
     def test_exists_only_treats_missing_objects_as_absent(self):
-        with patch("sscd.storage.boto3.client") as create:
+        with patch("truehero.storage.boto3.client") as create:
             store = S3Client(self.settings)
             self.assertTrue(store.exists("queries/image"))
             sdk = create.return_value
@@ -102,7 +102,7 @@ class StorageTests(unittest.TestCase):
 
     def test_bulk_delete_chunks_requests_and_reports_s3_errors(self):
         ids = [f"{number:064x}" for number in range(1001)]
-        with patch("sscd.storage.boto3.client") as create:
+        with patch("truehero.storage.boto3.client") as create:
             sdk = create.return_value
             sdk.delete_objects.return_value = {}
             store = S3Client(self.settings)
@@ -119,7 +119,7 @@ class StorageTests(unittest.TestCase):
             store.close()
 
     def test_bulk_delete_validates_all_ids_before_any_io(self):
-        with patch("sscd.storage.boto3.client") as create:
+        with patch("truehero.storage.boto3.client") as create:
             store = S3Client()
             self.assertEqual(store.delete_many([]), 0)
             with self.assertRaises(ValueError):

@@ -20,7 +20,7 @@ from webapp.app.schemas import (
 )
 
 if TYPE_CHECKING:
-    from sscd.storage import S3Client
+    from truehero.storage import S3Client
 
     from webapp.app.feature_client import FeatureClient
     from webapp.app.vector_repository import VectorRepository

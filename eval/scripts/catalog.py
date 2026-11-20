@@ -145,7 +145,7 @@ def scan(root):
     items = {}
     errors = []
     count = 0
-    workers = max(1, int(os.environ.get("SSCD_SCAN_WORKERS", "8")))
+    workers = max(1, int(os.environ.get("TRUEHERO_SCAN_WORKERS", "8")))
     with nullcontext() if native else ThreadPoolExecutor(max_workers=workers) as pool:
         results = map(inspect, files) if native else pool.map(inspect, files)
         for i, (rel, st, records, changed, error) in enumerate(results):

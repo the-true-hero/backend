@@ -176,7 +176,7 @@ def main():
         "- 并发补充：`eval/scripts/compare_preprocessing_concurrency.py`。",
         "- 汇总程序：`eval/scripts/report_preprocessing.py`。",
         f"- 原始结果目录：`{args.results}`，含 config、manifest、逐轮性能、向量快照、逐条件 CSV 和完整 results.json。",
-        "- 所有特征提取均在 `sscd-embed:1.0` GPU 容器中执行；具体挂载/参数见 `eval/README.md`。",
+        "- 所有特征提取均在 `truehero-embed:1.0` GPU 容器中执行；具体挂载/参数见 `eval/README.md`。",
         "",
     ]
     args.report.parent.mkdir(parents=True, exist_ok=True)

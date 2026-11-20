@@ -5,8 +5,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from sscd import telemetry
-from sscd.settings import boolean, integer
+from truehero import telemetry
+from truehero.settings import boolean, integer
 
 
 class RuntimeTests(unittest.TestCase):

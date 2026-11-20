@@ -5,6 +5,7 @@ import collections
 import csv
 import hashlib
 import json
+import os
 import random
 import shutil
 import sqlite3
@@ -97,7 +98,11 @@ def main(argv=None):
     )
     if not items:
         raise RuntimeError("No originals found")
-    model_path = BASE / "sscd_disc_mixup.torchscript.pt"
+    model_path = (
+        Path(os.environ["TRUEHERO_MODEL"])
+        if "TRUEHERO_MODEL" in os.environ
+        else BASE.parent / "embed" / "embed" / "sscd_disc_mixup.torchscript.pt"
+    )
     model_sha = hashlib.sha256(model_path.read_bytes()).hexdigest()
     code_files = ["pipeline.py", "catalog.py", "processing.py"]
 

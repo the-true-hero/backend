@@ -1,1 +1,1 @@
-"""SSCD webapp package."""
+"""truehero webapp package."""
