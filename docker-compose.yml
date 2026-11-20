@@ -18,6 +18,8 @@ services:
     stop_grace_period: 40s
     build:
       context: .
+      additional_contexts:
+        utils-src: ${UTILS_REPO_DIR:-../utils}
     image: truehero-webapp:1.0
     restart: unless-stopped
     environment:
@@ -54,6 +56,8 @@ services:
   embed-worker:
     build:
       context: ${EMBED_REPO_DIR:-../embed}
+      additional_contexts:
+        utils-src: ${UTILS_REPO_DIR:-../utils}
     image: truehero-embed:1.0
     command: ["python", "-m", "embed.worker"]
     restart: unless-stopped

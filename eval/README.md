@@ -25,7 +25,7 @@ eval/
 
 性能测试使用同一组预读图片、生产推理流水线、每任务最多 128 张、batch 上限 8；每方案预热后重复三轮并交错次序。另测单张延迟，记录实际 forward 批量及 PyTorch CUDA 分配/保留峰值。计时不包括 S3、Redis 和 Qdrant，不能代表线上端到端吞吐。
 
-复现时使用 `truehero-embed:1.0`，将项目挂载到 `/repo`、原图目录只读挂载到 `/dataset`，结果目录可写挂载到 `/results`；设置 `PYTHONPATH=/repo:/repo/shared:/app`、`TRUEHERO_DEVICE=cuda:0`、`TRUEHERO_INFERENCE_CONCURRENCY=1`、`OPENBLAS_NUM_THREADS=4`，以 `--gpus device=0 --network none` 运行：
+复现时使用 `truehero-embed:1.0`，将项目挂载到 `/repo`、原图目录只读挂载到 `/dataset`，结果目录可写挂载到 `/results`；设置 `PYTHONPATH=/repo:/app`、`TRUEHERO_DEVICE=cuda:0`、`TRUEHERO_INFERENCE_CONCURRENCY=1`、`OPENBLAS_NUM_THREADS=4`，以 `--gpus device=0 --network none` 运行：
 
 ```sh
 python -u -m eval.scripts.compare_preprocessing

@@ -4,7 +4,7 @@ This pass inspected the online services, shared infrastructure, deployment scrip
 
 | Finding | Correction | Evidence |
 | --- | --- | --- |
-| Three queue copies and several HTTP/storage/telemetry copies | One installable `shared/truehero` runtime; component-owned application packages | Package build and all three Docker image builds |
+| Three queue copies and several HTTP/storage/telemetry copies | One installable `truehero-runtime` package; component-owned application packages | Package build and all three Docker image builds |
 | Bare `config`, `common`, `task_queue` imports could resolve the wrong service module | Package-qualified imports and module entry points | All three APIs imported in the same process |
 | HTTP handlers mixed routing, payload checks and backend orchestration | Explicit typed routes, service schemas, `vectors/repository.py`, `webapp/app/workflows.py` | HTTP contract tests and real GPU smoke test |
 | Result write failures could acknowledge and discard pending work | Durable result before acknowledgement; Redis WATCH protects ownership/state transitions | Injected persistence failure, pending recovery and stale-owner tests |

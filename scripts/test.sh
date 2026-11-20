@@ -4,9 +4,12 @@ PROJECT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 cd "$PROJECT_DIR"
 
 embed_repo=${EMBED_REPO_DIR:-../embed}
-diff -r -x __pycache__ -x '*.pyc' shared/truehero "$embed_repo/shared/truehero"
+utils_repo=${UTILS_REPO_DIR:-../utils}
 # All tests, including mocked embed workers, run in containers.
-docker build --build-context "embed-src=$embed_repo" -f tests/Dockerfile -t truehero-tests:local .
+docker build \
+  --build-context "embed-src=$embed_repo" \
+  --build-context "utils-src=$utils_repo" \
+  -f tests/Dockerfile -t truehero-tests:local .
 redis_container=
 test_network="truehero-tests-$$"
 cleanup(){

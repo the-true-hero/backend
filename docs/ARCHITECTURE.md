@@ -6,11 +6,11 @@ The online system has one public HTTP API and containerized GPU workers. Each co
 | --- | --- | --- |
 | `../embed/embed/` | Redis feature task consumers, image preprocessing and model execution | `python -m embed.worker` |
 | `webapp/app/` | Uploads, public API, Qdrant vector operations and image add/search/delete workflows | `uvicorn webapp.app.api:app` |
-| `shared/truehero/` | Redis queue, S3 storage, feature wire contracts, configuration readers and device telemetry | Installed from `shared/` |
+| `../utils/truehero/` | Redis queue, S3 storage, feature wire contracts, configuration readers and device telemetry | Installed from `../utils` |
 | `eval/` | Offline evaluation and reporting; independent from online service state | See `eval/README.md` |
 | `migration/` | Public API clients for importing/deleting images | See `migration/README.md` |
 
-All Python imports use package-qualified names. Each service's Docker build uses its own repository as the context. Each repository includes a copy of `shared/truehero` so it can build independently. Update both copies when changing queue behavior or message contracts. The integration test script verifies that the copies match. The webapp feature client does not import Torch or create CUDA resources. The GPU worker loads `embed.inference` and its model once per process.
+All Python imports use package-qualified names. Each service's Docker build uses its own repository and the shared `utils` repository as build contexts. Compose and the integration tests use the sibling `utils` checkout by default. The webapp feature client does not import Torch or create CUDA resources. The GPU worker loads `embed.inference` and its model once per process.
 
 `api.py` contains routes and lifecycle; `webapp/app/schemas.py` defines Pydantic HTTP request/response contracts, typed workflow results and nested telemetry. FastAPI validates JSON responses and generates their OpenAPI schemas. `webapp/app/qdrant.py` owns Qdrant transport and collection management; `webapp/app/vector_repository.py` owns validated vector operations. `webapp/app/workflows.py` owns orchestration and returns typed Pydantic results. `webapp/app/tasks.py` serializes those results at the Redis boundary; the generic queue does not depend on workflow models. Per-service `config.py` files contain typed environment configuration. `TRUEHERO_PREPROCESSING` selects a versioned policy (`small_288` by default, `square_288` or `square_320`). Its identifier is published by the GPU worker through Redis heartbeats, while the existing default model identity is preserved.
 
@@ -20,7 +20,7 @@ HTTP response/wait helpers live in `webapp/app/http.py`; the Redis feature produ
 
 Public configuration, storage, queue and backend interfaces carry type annotations. `TaskRecord` describes the durable queue envelope; handlers own their result schemas. Business methods return Pydantic result models, while external JSON/SDK boundaries retain flexible payload types. Torch inference is isolated from type-only business dependency imports.
 
-The task runtime lives under `shared/truehero/task_queue/`:
+The task runtime lives under `../utils/truehero/task_queue/`:
 
 ```text
 task_queue/
@@ -63,7 +63,7 @@ Job records normally remain for 30 days; feature inference results remain for on
 
 ## Running
 
-Run these commands from the webapp repository with embed checked out next to it. All online components run in Docker. Install Docker Compose and NVIDIA Container Toolkit, then configure a shell-compatible `.env` using `.env.example`. Set `EMBED_GPU_DEVICE` to the GPU index or UUID to expose to the `embed-worker` container. For external configuration use `COMPOSE_ENV_FILE=/absolute/path/to/config.env`.
+Run these commands from the webapp repository with embed and utils checked out next to it. All online components run in Docker. Install Docker Compose and NVIDIA Container Toolkit, then configure a shell-compatible `.env` using `.env.example`. Set `EMBED_GPU_DEVICE` to the GPU index or UUID to expose to the `embed-worker` container. For external configuration use `COMPOSE_ENV_FILE=/absolute/path/to/config.env`.
 
 ```sh
 bash start_services.sh
@@ -79,7 +79,7 @@ Each Docker image installs its directory's `requirements.txt`; `requirements-dev
 ## Validation
 
 ```sh
-python -m pip install -r requirements-dev.txt
+python -m pip install -e ../utils -r requirements-dev.txt
 scripts/test.sh
 ruff check .
 black --check .

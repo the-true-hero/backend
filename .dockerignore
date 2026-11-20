@@ -6,12 +6,6 @@
 !webapp/app/
 !webapp/app/*.py
 !webapp/app/index.html
-!shared/
-!shared/pyproject.toml
-!shared/truehero/
-!shared/truehero/*.py
-!shared/truehero/task_queue/
-!shared/truehero/task_queue/*.py
 !tests/
 !tests/*.py
 !tests/Dockerfile
