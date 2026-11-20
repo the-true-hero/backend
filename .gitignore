@@ -10,22 +10,14 @@ data/
 **/*.db
 service_logs/
 service_pids/
-migration-runs/
 
-# Evaluation outputs and caches
-eval/results/
+# Python caches
 **/__pycache__/
 *.py[cod]
 *.egg-info/
 *.partial
 
-# Local model files are provisioned separately (large binary artifacts)
-*.torchscript.pt
-
 # Editors and OS files
 .vscode/
 .DS_Store
 Thumbs.db
-
-# Benchmark vector snapshots (reports remain tracked)
-performance/*.npy

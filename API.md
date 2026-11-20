@@ -122,14 +122,6 @@ Wait for completion using Redis Stream notifications. Timeout is clamped to 1–
 
 Returns original image bytes for a 64-character SHA256 ID. Returns `404` if absent.
 
-## Feature tasks over Redis
-
-There is no embed HTTP API or port 8101. `webapp.app.feature_client.FeatureClient` validates and submits feature tasks directly to the `features` Redis Stream. The GPU worker validates the expected model ID before loading images. Metadata (protocol version, model ID, preprocessing and dimension) is published with live worker heartbeats; absent or inconsistent workers cause a failure instead of reusing stale metadata.
-
-A task contains `model_id` and 1–128 `items` with SHA256 `id` and an `originals/` or `queries/` S3 key. Results contain the same model ID and ordered items with finite 512-dimensional vectors. Indexed features are reused through Qdrant; the embed worker only shares in-flight computation.
-
-Results and completion events commit in one Redis transaction. Each waiter reads the completion stream independently, so concurrent and late waiters receive the durable result. Feature results and completion streams expire after one hour.
-
 ## Vector operations inside webapp
 
 The webapp backend calls Qdrant directly for lookup, search, upsert and deletion. There is no standalone vector API, port 8102 or vector task queue. User workflows remain asynchronous and are observed through `/api/jobs/{job_id}` and `/wait`.

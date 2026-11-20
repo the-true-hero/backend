@@ -63,24 +63,3 @@ class FeatureTests(unittest.TestCase):
             self.queue.wait.return_value = value
             with self.assertRaises(error):
                 self.client.infer([self.ref], "model")
-
-    def test_worker_rejects_wrong_model_before_reading_images(self):
-        import importlib
-        import sys
-        from types import SimpleNamespace
-        from unittest.mock import patch
-
-        fake = SimpleNamespace(
-            DEVICE="cuda:0", MODEL="test", MODEL_ID="model", embedding_batch=None
-        )
-        with patch.dict(sys.modules, {"embed.inference": fake}):
-            sys.modules.pop("embed.worker", None)
-            worker = importlib.import_module("embed.worker")
-        request = InferenceRequest(model_id="wrong", items=[self.ref])
-        with patch.object(worker, "infer_images") as infer:
-            with self.assertRaisesRegex(ValueError, "model"):
-                worker.handle_inference_task(
-                    "embedding_batch", request.model_dump_json()
-                )
-            infer.assert_not_called()
-        sys.modules.pop("embed.worker", None)

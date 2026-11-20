@@ -1,5 +1,0 @@
-"""Compatibility entry point: all evaluation now uses the unified pipeline."""
-from pipeline import main
-
-if __name__ == "__main__":
-    main()

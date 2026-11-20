@@ -1,24 +1,21 @@
-# truehero service architecture
+# truehero webapp architecture
 
-The online system has one public HTTP API and containerized GPU workers. Each component owns its application code; the shared runtime contains cross-component message contracts and infrastructure.
+Webapp owns the public HTTP API and image workflows. It calls Qdrant directly and submits feature tasks over Redis.
 
 | Directory | Responsibility | Entry point |
 | --- | --- | --- |
-| `../embed/embed/` | Redis feature task consumers, image preprocessing and model execution | `python -m embed.worker` |
 | `webapp/app/` | Uploads, public API, Qdrant vector operations and image add/search/delete workflows | `uvicorn webapp.app.api:app` |
 | `../utils/truehero/` | Redis queue, S3 storage, feature wire contracts, configuration readers and device telemetry | Installed from `../utils` |
-| `eval/` | Offline evaluation and reporting; independent from online service state | See `eval/README.md` |
-| `migration/` | Public API clients for importing/deleting images | See `migration/README.md` |
 
-All Python imports use package-qualified names. Each service's Docker build uses its own repository and the shared `utils` repository as build contexts. Compose and the integration tests use the sibling `utils` checkout by default. The webapp feature client does not import Torch or create CUDA resources. The GPU worker loads `embed.inference` and its model once per process.
+Webapp's Docker build and integration tests use the sibling `utils` checkout by default.
 
-`api.py` contains routes and lifecycle; `webapp/app/schemas.py` defines Pydantic HTTP request/response contracts, typed workflow results and nested telemetry. FastAPI validates JSON responses and generates their OpenAPI schemas. `webapp/app/qdrant.py` owns Qdrant transport and collection management; `webapp/app/vector_repository.py` owns validated vector operations. `webapp/app/workflows.py` owns orchestration and returns typed Pydantic results. `webapp/app/tasks.py` serializes those results at the Redis boundary; the generic queue does not depend on workflow models. Per-service `config.py` files contain typed environment configuration. `TRUEHERO_PREPROCESSING` selects a versioned policy (`small_288` by default, `square_288` or `square_320`). Its identifier is published by the GPU worker through Redis heartbeats, while the existing default model identity is preserved.
+`api.py` contains routes and lifecycle; `webapp/app/schemas.py` defines Pydantic HTTP request/response contracts, typed workflow results and nested telemetry. FastAPI validates JSON responses and generates their OpenAPI schemas. `webapp/app/qdrant.py` owns Qdrant transport and collection management; `webapp/app/vector_repository.py` owns validated vector operations. `webapp/app/workflows.py` owns orchestration and returns typed Pydantic results. `webapp/app/tasks.py` serializes those results at the Redis boundary; the generic queue does not depend on workflow models.
 
 Webapp calls Qdrant directly through its local repository. There is no vector service, HTTP forwarding hop or vector subtask queue. User workflow workers bound concurrency with `USER_WORKERS`. Startup ensures the configured Qdrant collection exists; `/health`, `/api/stats` and `/api/metrics` query Qdrant directly. Configure `QDRANT_URL` and `QDRANT_COLLECTION` in webapp. For an existing collection, set `QDRANT_COLLECTION` to its current name. Image and model identifiers are preserved.
 
-HTTP response/wait helpers live in `webapp/app/http.py`; the Redis feature producer lives in `webapp/app/feature_client.py`. Shared `truehero.features` contains only the cross-component request, result and metadata contracts. The shared package has no FastAPI dependency. Its queue, object storage, settings and telemetry remain common to webapp and embed.
+HTTP response/wait helpers live in `webapp/app/http.py`; the Redis feature producer lives in `webapp/app/feature_client.py`. Shared `truehero.features` contains only the cross-component request, result and metadata contracts.
 
-Public configuration, storage, queue and backend interfaces carry type annotations. `TaskRecord` describes the durable queue envelope; handlers own their result schemas. Business methods return Pydantic result models, while external JSON/SDK boundaries retain flexible payload types. Torch inference is isolated from type-only business dependency imports.
+Public configuration, storage, queue and backend interfaces carry type annotations. `TaskRecord` describes the durable queue envelope; handlers own their result schemas. Business methods return Pydantic result models, while external JSON/SDK boundaries retain flexible payload types.
 
 The task runtime lives under `../utils/truehero/task_queue/`:
 
@@ -40,9 +37,9 @@ A service stops its consumer before closing the queue connection and business de
 
 ## Storage and task semantics
 
-S3 stores image bytes. Qdrant stores indexed vectors, scoped by image hash and model identity. The embed worker only deduplicates overlapping inference in one process; it does not keep a separate completed-vector cache.
+S3 stores image bytes. Qdrant stores indexed vectors, scoped by image hash and model identity.
 
-`truehero.storage.S3` owns its configuration, SDK connection pool and initialization lock. Webapp creates one instance during startup and injects it into its image workflows; the GPU worker owns its own instance. Environment settings resolve once on first use, or callers may supply explicit `StorageSettings`. Shutdown closes the client after queued operations drain. The storage module has no module-level client cache or standalone operation functions.
+`truehero.storage.S3Client` owns its configuration, SDK connection pool and initialization lock. Webapp creates one instance during startup and injects it into its image workflows. Environment settings resolve once on first use, or callers may supply explicit `StorageSettings`. Shutdown closes the client after queued operations drain. The storage module has no module-level client cache or standalone operation functions.
 
 Redis Streams provides **at-least-once delivery**, not exactly once. Handlers must tolerate retries; object keys and Qdrant point IDs are deterministic. Queue results and message acknowledgements have separate roles:
 
@@ -53,7 +50,7 @@ Redis Streams provides **at-least-once delivery**, not exactly once. Handlers mu
 5. Search query objects are deleted after the workflow result is durable. Failed cleanup remains pending and can be retried without rerunning the workflow.
 6. Unrenewed pending messages become eligible for recovery after 60 seconds. Handler side effects can still repeat after a crash; a Redis queue does not make S3/Qdrant writes transactional.
 
-Feature requests include the expected model ID, validated by the GPU consumer. The producer reads metadata only from live CUDA worker heartbeats and rejects incompatible workers. This prevents preprocessing changes from silently indexing vectors under another model identity.
+The feature client reads model metadata from live worker heartbeats and rejects incompatible workers. It includes the expected model ID in requests to keep indexed vectors scoped to the correct model. [Embed protocol](../../embed/README.md#redis-推理协议)
 
 Task waiters use independent `XREAD` cursors rather than a consumer group. They check durable state before subscribing and after each event; a result committed before subscription is immediately visible. Events contain only status, are limited to one entry per job, and expire within one hour. A one-second bounded blocking read permits cancellation and recovery checks; it adds no delay when an event arrives. Public workflow waits use this mechanism. The browser immediately starts a 25-second long request and repeats only if that request times out.
 
@@ -63,18 +60,7 @@ Job records normally remain for 30 days; feature inference results remain for on
 
 ## Running
 
-Run these commands from the webapp repository with embed and utils checked out next to it. All online components run in Docker. Install Docker Compose and NVIDIA Container Toolkit, then configure a shell-compatible `.env` using `.env.example`. Set `EMBED_GPU_DEVICE` to the GPU index or UUID to expose to the `embed-worker` container. For external configuration use `COMPOSE_ENV_FILE=/absolute/path/to/config.env`.
-
-```sh
-bash start_services.sh
-docker compose ps embed-worker
-docker compose logs -f embed-worker
-bash stop_services.sh
-```
-
-The start script builds and starts the Compose stack and waits for readiness, including the GPU worker's own Redis heartbeat. The worker reserves its selected GPU, uses `cuda:0` inside the container, and restarts automatically unless explicitly stopped. The webapp submits feature tasks directly to Redis; there is no embed API container. Neither script starts a host Python worker or requires host Torch/CUDA Python packages.
-
-Each Docker image installs its directory's `requirements.txt`; `requirements-dev.txt` aggregates non-GPU test dependencies and development tools. Host-worker PID files and source fingerprints are no longer used. The stop script stops the Compose stack without deleting its data.
+See the [webapp README](../README.md#运行) for Compose setup. The start script builds the stack and waits for readiness. The stop script stops the stack and preserves its data.
 
 ## Validation
 
@@ -85,7 +71,7 @@ ruff check .
 black --check .
 ```
 
-The test script builds a dedicated test image, executes all checks inside Docker and creates an isolated ephemeral Redis container and deletes it afterward. It never runs `FLUSHDB` against the application Redis. Set `TRUEHERO_TEST_REDIS_URL` only to a dedicated test instance to reuse an external test Redis. Tests cover API contracts, package import isolation, input validation, direct vector operations, inference deduplication, result-persistence failure, replay, lease renewal, recovery and shutdown. They do not start CPU inference workers.
+The test script builds a dedicated test image, executes all checks inside Docker and creates an isolated ephemeral Redis container and deletes it afterward. It never runs `FLUSHDB` against the application Redis. Set `TRUEHERO_TEST_REDIS_URL` only to a dedicated test instance to reuse an external test Redis. Tests cover API contracts, input validation, direct vector operations, Redis task round trips, result persistence, replay, leases, recovery and shutdown.
 
 Run `python scripts/smoke_test.py` against a running GPU-backed stack. Real GPU smoke testing additionally exercises upload, GPU inference, Qdrant lookup reuse, search, duplicate batch input and deletion. It must use generated test images and clean up their S3 objects and indexed vectors afterward. This is not a stress or chaos test of the complete system.
 
