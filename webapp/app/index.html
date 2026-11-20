@@ -118,6 +118,35 @@
     .metric small {
       color: #667085;
     }
+    .instance-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+      align-items: start;
+      gap: 10px;
+    }
+    .instance-host {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid #e0e3e8;
+      overflow-wrap: anywhere;
+    }
+    .instance-host h4 {
+      margin: 0 0 4px;
+      font-size: 14px;
+    }
+    .instance-line {
+      display: block;
+      margin-top: 3px;
+    }
+    .instance-gpu {
+      margin-top: 8px;
+      font-size: 14px;
+    }
+    @media (max-width: 640px) {
+      .instance-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
     #metric-time {
       color: #777;
       font-size: 12px;
@@ -159,8 +188,16 @@
       <div class="metric">正在读取任务状态…</div>
     </div>
     <h3>运行实例</h3>
-    <div id="worker-instances" class="metric-grid">
-      <div class="metric">正在读取实例状态…</div>
+    <div class="instance-grid">
+      <div class="metric">
+        <b>Qdrant 数据库</b>
+        <div id="qdrant-metrics"><small>正在读取实例状态…</small></div>
+      </div>
+      <div class="metric">
+        <b>特征生成</b>
+        <small id="feature-instance-summary">正在读取实例状态…</small>
+        <div id="feature-hosts"></div>
+      </div>
     </div>
     <p id="metric-time"></p>
   </section>
@@ -169,9 +206,12 @@
       results = document.querySelector("#results"),
       stats = document.querySelector("#stats"),
       taskMetrics = document.querySelector("#task-metrics"),
-      workerInstances = document.querySelector("#worker-instances"),
+      qdrantMetrics = document.querySelector("#qdrant-metrics"),
+      featureInstanceSummary = document.querySelector("#feature-instance-summary"),
+      featureHosts = document.querySelector("#feature-hosts"),
       metricTime = document.querySelector("#metric-time");
     let activeForm = document.querySelector("#search");
+    let metricsUpdatedAt = "";
     async function refreshStats() {
       try {
         const r = await fetch("/api/stats");
@@ -205,11 +245,76 @@
         }) + " MiB"
       );
     }
+    function metricLine(text) {
+      const line = document.createElement("small");
+      line.className = "instance-line";
+      line.textContent = text;
+      return line;
+    }
+    function percent(value) {
+      return value == null ? "—" : `${value}%`;
+    }
+    function renderFeatureInstances(workers) {
+      const hosts = new Map();
+      for (const worker of workers) {
+        const name = worker.node || worker.host;
+        if (!hosts.has(name)) hosts.set(name, { sample: null, gpus: new Map() });
+        const host = hosts.get(name);
+        const sample = worker.telemetry;
+        if (!sample) continue;
+        if (!host.sample || sample.sampled_at_unix > host.sample.sampled_at_unix) {
+          host.sample = sample;
+        }
+        for (const gpu of sample.gpus || []) {
+          const key = gpu.uuid || JSON.stringify([worker.host, gpu.index]);
+          const previous = host.gpus.get(key);
+          if (!previous || sample.sampled_at_unix > previous.sampledAt) {
+            host.gpus.set(key, { gpu, sampledAt: sample.sampled_at_unix });
+          }
+        }
+      }
+      const hostCards = [];
+      let gpuCount = 0;
+      const sortedHosts = [...hosts].sort(([a], [b]) => a.localeCompare(b));
+      for (const [name, { sample, gpus }] of sortedHosts) {
+        gpuCount += gpus.size;
+        const hostMetrics = sample?.host;
+        const memory = hostMetrics?.memory;
+        const available = memory?.available_bytes == null ? "—" : mib(memory.available_bytes);
+        const host = document.createElement("section");
+        host.className = "instance-host";
+        const heading = document.createElement("h4");
+        heading.textContent = name;
+        host.append(
+          heading,
+          metricLine(`CPU ${percent(hostMetrics?.cpu_utilization_percent)} · 内存 ${percent(memory?.used_percent)} 已用 · ${available} 可用`),
+        );
+        if (!gpus.size) host.append(metricLine("GPU 遥测不可用"));
+        for (const { gpu } of gpus.values()) {
+          const row = document.createElement("div");
+          row.className = "instance-gpu";
+          const label = document.createElement("strong");
+          label.textContent = gpu.uuid ? `${gpu.name} · ${gpu.uuid.slice(-8)}` : `GPU ${gpu.index} · ${gpu.name}`;
+          if (gpu.uuid) label.title = gpu.uuid;
+          const temperature = gpu.temperature_c == null ? "—" : `${gpu.temperature_c}°C`;
+          row.append(label, metricLine(
+            `利用率 ${percent(gpu.utilization_percent)} · 显存 ${mib(gpu.memory_used_bytes)} / ${mib(gpu.memory_total_bytes)} · 温度 ${temperature}`,
+          ));
+          host.append(row);
+        }
+        hostCards.push(host);
+      }
+
+      featureInstanceSummary.textContent = hosts.size
+        ? `${hosts.size} 个在线节点 · ${gpuCount ? gpuCount + " 张可见 GPU" : "GPU 遥测不可用"}`
+        : "当前没有特征 Worker 心跳";
+      featureHosts.replaceChildren(...hostCards);
+    }
     async function refreshMetrics() {
       try {
         const r = await fetch("/api/metrics");
         const d = await r.json();
-        if (!r.ok) throw Error(d.error || r.statusText);
+        if (!r.ok) throw Error(d.error || d.detail || r.statusText);
         const feature = d.feature.queue,
           user = d.user.queue,
           collection = d.vector.collection;
@@ -223,45 +328,24 @@
             `${feature.counts.queued} 个等待中`,
           ]),
         );
-        const instances = [
-          card("Qdrant 数据库实例", [
-            `状态 ${collection.status} · CPU 检索`,
-            `${Number(collection.points).toLocaleString()} 个向量点 · ${Number(collection.indexed_vectors).toLocaleString()} 个已索引`,
-            `${collection.segments} 个 segments`,
-          ]),
-        ];
-        for (const worker of feature.workers || []) {
-          const t = worker.telemetry || {},
-            host = t.host || {},
-            mem = host.memory || {},
-            deviceMatch = worker.device.match(/^cuda:(\d+)$/),
-            gpu = deviceMatch
-              ? (t.gpus || []).find((x) => x.index === Number(deviceMatch[1]))
-              : null;
-          const lines = [
-            `主机 ${worker.host} · PID ${worker.pid} · ${worker.device}`,
-            `状态 ${worker.status === "busy" ? "处理中" : "空闲"} · CPU ${host.cpu_utilization_percent == null ? "—" : host.cpu_utilization_percent + "%"}`,
-            `内存 ${mem.used_percent == null ? "—" : mem.used_percent + "%"} 已用 · ${mem.available_bytes == null ? "—" : mib(mem.available_bytes)} 可用`,
-          ];
-          if (gpu)
-            lines.push(
-              `GPU ${gpu.name} · ${gpu.utilization_percent == null ? "—" : gpu.utilization_percent + "%"} · ${gpu.temperature_c == null ? "—" : gpu.temperature_c + "°C"}`,
-              `显存 ${mib(gpu.memory_used_bytes)} / ${mib(gpu.memory_total_bytes)}`,
-            );
-          instances.push(
-            card(`特征 Worker · ${worker.host}:${worker.pid}`, lines),
-          );
-        }
-        if (!feature.workers?.length)
-          instances.push(card("特征 Worker", ["当前没有 worker 心跳"]));
-        workerInstances.replaceChildren(...instances);
-        metricTime.textContent =
-          "更新时间：" +
-          new Date(d.device.sampled_at_unix * 1000).toLocaleTimeString();
+        qdrantMetrics.replaceChildren(
+          metricLine(`状态 ${collection.status ?? "—"} · CPU 检索`),
+          metricLine(`${collection.points?.toLocaleString() ?? "—"} 个向量点 · ${collection.indexed_vectors?.toLocaleString() ?? "—"} 个已索引`),
+          metricLine(`${collection.segments?.toLocaleString() ?? "—"} 个 segments`),
+        );
+        renderFeatureInstances(feature.workers || []);
+        metricsUpdatedAt = new Date(d.device.sampled_at_unix * 1000).toLocaleTimeString();
+        metricTime.textContent = `更新时间：${metricsUpdatedAt}`;
       } catch (e) {
         taskMetrics.replaceChildren(
           card("状态", ["暂时无法读取任务状态", e.message]),
         );
+        if (metricsUpdatedAt) {
+          metricTime.textContent = `实例状态更新失败 · 上次更新 ${metricsUpdatedAt}`;
+        } else {
+          qdrantMetrics.replaceChildren(metricLine("暂时无法读取实例状态"));
+          featureInstanceSummary.textContent = "暂时无法读取实例状态";
+        }
       }
     }
     function setFile(form, file) {

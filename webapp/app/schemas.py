@@ -87,6 +87,7 @@ class GPUMetrics(BaseModel):
     memory_total_bytes: int
     temperature_c: Optional[float]
     power_watts: Optional[float]
+    uuid: Optional[str] = None
 
 
 class DeviceMetrics(BaseModel):
@@ -109,6 +110,7 @@ class WorkerMetrics(BaseModel):
     heartbeat: float
     telemetry: Optional[DeviceMetrics]
     metadata: Optional[FeatureMetadata] = None
+    node: Optional[str] = None
 
 
 class TaskCounts(BaseModel):

@@ -47,12 +47,15 @@ class RuntimeTests(unittest.TestCase):
         with patch.object(
             telemetry.subprocess,
             "run",
-            return_value=SimpleNamespace(stdout="0, GPU, 35, 512, 4096, 55, N/A\n"),
+            return_value=SimpleNamespace(
+                stdout="0, GPU, 35, 512, 4096, 55, N/A, GPU-test-uuid\n"
+            ),
         ):
             gpus, error = collector._gpus()
             self.assertIsNone(error)
             self.assertEqual(gpus[0]["memory_used_bytes"], 512 * 1024**2)
             self.assertIsNone(gpus[0]["power_watts"])
+            self.assertEqual(gpus[0]["uuid"], "GPU-test-uuid")
         with patch.object(
             telemetry.subprocess, "run", side_effect=FileNotFoundError("nvidia-smi")
         ):
