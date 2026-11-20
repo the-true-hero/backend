@@ -29,7 +29,7 @@ def load_settings() -> Settings:
         max_upload_bytes=integer("MAX_UPLOAD_BYTES", 128 * 1024 * 1024, minimum=1),
         max_batch_bytes=integer("MAX_BATCH_BYTES", 512 * 1024 * 1024, minimum=1),
         queue_name=text("USER_QUEUE_NAME", "user"),
-        workers=integer("USER_WORKERS", 4, minimum=1),
+        workers=integer("USER_WORKERS", 16, minimum=1),
         host=text("USER_HOST", "0.0.0.0"),
         port=integer("USER_PORT", 8100, minimum=1, maximum=65535),
     )

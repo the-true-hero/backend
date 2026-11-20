@@ -1,4 +1,4 @@
-"""Redis integration checks; use an isolated Redis via TRUEHERO_TEST_REDIS_URL."""
+"""Redis integration checks; use an isolated Redis via TEST_REDIS_URL."""
 
 import os
 import threading
@@ -24,13 +24,13 @@ def eventually(predicate, timeout=5):
 
 
 @unittest.skipUnless(
-    os.environ.get("TRUEHERO_TEST_REDIS_URL"),
-    "set TRUEHERO_TEST_REDIS_URL to an isolated Redis",
+    os.environ.get("TEST_REDIS_URL"),
+    "set TEST_REDIS_URL to an isolated Redis",
 )
 class QueueTests(unittest.TestCase):
     def setUp(self):
         self.client = redis.Redis.from_url(
-            os.environ["TRUEHERO_TEST_REDIS_URL"], decode_responses=True
+            os.environ["TEST_REDIS_URL"], decode_responses=True
         )
         self.name = "review-" + uuid.uuid4().hex
         self.queues = []

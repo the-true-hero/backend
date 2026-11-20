@@ -16,21 +16,14 @@ services:
       retries: 20
   webapp:
     stop_grace_period: 40s
-    build:
-      context: .
-      additional_contexts:
-        utils-src: ${UTILS_REPO_DIR:-../utils}
-    image: truehero-webapp:1.0
+    image: ghcr.io/${GHCR_OWNER:-the-true-hero}/webapp:${WEBAPP_IMAGE_TAG:-latest}
     restart: unless-stopped
     environment:
-      FEATURE_QUEUE_NAME: features
       QDRANT_URL: http://qdrant:6333
       QDRANT_COLLECTION: ${QDRANT_COLLECTION:-truehero_images}
       REDIS_URL: redis://redis:6379/0
       REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-truehero}
-      USER_QUEUE_NAME: user
       USER_WORKERS: ${USER_WORKERS:-16}
-      USER_HOST: 0.0.0.0
       S3_ENDPOINT_URL: http://seaweed-s3:8333
       S3_BUCKET: ${S3_BUCKET:-truehero-images}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
@@ -40,7 +33,7 @@ services:
     ports:
       - "127.0.0.1:8100:8100"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3).read()"]
+      test: ["CMD", "curl", "-fsS", "--max-time", "3", "-o", "/dev/null", "http://127.0.0.1:8100/health"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -54,27 +47,22 @@ services:
       redis:
         condition: service_healthy
   embed-worker:
-    build:
-      context: ${EMBED_REPO_DIR:-../embed}
-      additional_contexts:
-        utils-src: ${UTILS_REPO_DIR:-../utils}
-    image: truehero-embed:1.0
+    image: ghcr.io/${GHCR_OWNER:-the-true-hero}/embed_worker:${EMBED_IMAGE_TAG:-latest}
     command: ["python", "-m", "embed.worker"]
     restart: unless-stopped
     stop_grace_period: 40s
     environment:
       REDIS_URL: redis://redis:6379/0
       REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-truehero}
-      FEATURE_QUEUE_NAME: features
-      TRUEHERO_PREPROCESSING: ${TRUEHERO_PREPROCESSING:-small_288}
-      TRUEHERO_DEVICE: cuda:0
-      TRUEHERO_TORCH_THREADS: ${TRUEHERO_TORCH_THREADS:-1}
-      TRUEHERO_PREPROCESS_WORKERS: ${TRUEHERO_PREPROCESS_WORKERS:-8}
-      TRUEHERO_PREFETCH: ${TRUEHERO_PREFETCH:-16}
-      TRUEHERO_INFERENCE_BATCH: ${TRUEHERO_INFERENCE_BATCH:-8}
-      TRUEHERO_INFERENCE_CONCURRENCY: ${TRUEHERO_INFERENCE_CONCURRENCY:-8}
+      PREPROCESSING: ${PREPROCESSING:-small_288}
+      DEVICE: cuda:0
+      TORCH_THREADS: ${TORCH_THREADS:-1}
+      PREPROCESS_WORKERS: ${PREPROCESS_WORKERS:-8}
+      PREFETCH: ${PREFETCH:-16}
+      INFERENCE_BATCH: ${INFERENCE_BATCH:-8}
+      INFERENCE_CONCURRENCY: ${INFERENCE_CONCURRENCY:-8}
       FEATURE_TASK_CONCURRENCY: ${FEATURE_TASK_CONCURRENCY:-16}
-      TRUEHERO_OPTIMIZE_INFERENCE: ${TRUEHERO_OPTIMIZE_INFERENCE:-1}
+      OPTIMIZE_INFERENCE: ${OPTIMIZE_INFERENCE:-1}
       S3_ENDPOINT_URL: http://seaweed-s3:8333
       S3_BUCKET: ${S3_BUCKET:-truehero-images}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
