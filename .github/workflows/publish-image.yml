@@ -1,4 +1,4 @@
-name: Publish webapp image to GHCR
+name: Publish backend image to GHCR
 
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out webapp
+      - name: Check out backend
         uses: actions/checkout@v6
         with:
           path: service
@@ -47,7 +47,7 @@ jobs:
         id: metadata
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository_owner }}/webapp
+          images: ghcr.io/${{ github.repository_owner }}/backend
           flavor: latest=false
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}

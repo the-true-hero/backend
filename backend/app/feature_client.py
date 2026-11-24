@@ -1,4 +1,4 @@
-"""Webapp producer for validated GPU inference tasks over Redis."""
+"""backend producer for validated GPU inference tasks over Redis."""
 
 from typing import Optional
 

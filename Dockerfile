@@ -5,9 +5,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt /tmp/requirements.txt
 RUN pip install --retries 10 --timeout 180 --no-cache-dir -r /tmp/requirements.txt
-COPY webapp/__init__.py ./webapp/
-COPY webapp/app/ ./webapp/app/
+COPY backend/__init__.py ./backend/
+COPY backend/app/ ./backend/app/
 COPY --from=utils-src /truehero/ ./truehero/
 ENV PYTHONUNBUFFERED=1 PYTHONPATH=/app
 EXPOSE 8100
-CMD ["uvicorn", "webapp.app.api:app", "--host", "0.0.0.0", "--port", "8100"]
+CMD ["uvicorn", "backend.app.api:app", "--host", "0.0.0.0", "--port", "8100"]

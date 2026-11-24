@@ -14,9 +14,9 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-  webapp:
+  backend:
     stop_grace_period: 40s
-    image: ghcr.io/${GHCR_OWNER:-the-true-hero}/webapp:${WEBAPP_IMAGE_TAG:-latest}
+    image: ghcr.io/${GHCR_OWNER:-the-true-hero}/backend:${BACKEND_IMAGE_TAG:-latest}
     restart: unless-stopped
     environment:
       QDRANT_URL: http://qdrant:6333

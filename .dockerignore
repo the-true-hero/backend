@@ -1,11 +1,10 @@
 **
 !requirements.txt
 !requirements-dev.txt
-!webapp/
-!webapp/__init__.py
-!webapp/app/
-!webapp/app/*.py
-!webapp/app/index.html
+!backend/
+!backend/__init__.py
+!backend/app/
+!backend/app/*.py
 !tests/
 !tests/*.py
 !tests/Dockerfile

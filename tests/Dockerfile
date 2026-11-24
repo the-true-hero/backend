@@ -5,9 +5,8 @@ COPY --from=utils-src /truehero/ /utils/truehero/
 COPY requirements.txt ./requirements.txt
 COPY requirements-dev.txt ./requirements-dev.txt
 RUN pip install --no-cache-dir -e /utils -r requirements-dev.txt
-COPY webapp/__init__.py ./webapp/
-COPY webapp/app/*.py ./webapp/app/
-COPY webapp/app/index.html ./webapp/app/index.html
+COPY backend/__init__.py ./backend/
+COPY backend/app/*.py ./backend/app/
 COPY tests/*.py ./tests/
 ENV PYTHONPATH=/repo
 CMD ["python", "-m", "unittest", "discover", "-s", "tests", "-v"]

@@ -178,7 +178,7 @@ class OperationTiming(InferenceTiming):
 
 
 class LegacyOperationTiming(InferenceTiming):
-    """Persisted jobs created before vector operations moved into webapp."""
+    """Persisted jobs created before vector operations moved into backend."""
 
     vector_worker_seconds: Optional[float]
 

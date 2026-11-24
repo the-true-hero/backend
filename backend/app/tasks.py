@@ -2,7 +2,7 @@
 
 from typing import Any, Union
 
-from webapp.app.workflows import ImageWorkflows
+from backend.app.workflows import ImageWorkflows
 
 
 def execute_workflow(

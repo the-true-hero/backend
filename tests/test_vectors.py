@@ -3,15 +3,15 @@
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from webapp.app.qdrant import QdrantClient
-from webapp.app.vector_repository import VectorRepository, point_id
+from backend.app.qdrant import QdrantClient
+from backend.app.vector_repository import VectorRepository, point_id
 
 
 class VectorClientTests(TestCase):
     def test_create_collection_and_status_errors(self):
         client = QdrantClient("http://qdrant/", "images", 512)
         with patch(
-            "webapp.app.qdrant.proxy_json", side_effect=[(404, {}), (201, {})]
+            "backend.app.qdrant.proxy_json", side_effect=[(404, {}), (201, {})]
         ) as request:
             client.ensure_collection()
         self.assertEqual(
@@ -23,7 +23,7 @@ class VectorClientTests(TestCase):
             ),
         )
         with patch(
-            "webapp.app.qdrant.proxy_json", return_value=(503, {"error": "unavailable"})
+            "backend.app.qdrant.proxy_json", return_value=(503, {"error": "unavailable"})
         ):
             with self.assertRaisesRegex(RuntimeError, "HTTP 503"):
                 client.collection_info()

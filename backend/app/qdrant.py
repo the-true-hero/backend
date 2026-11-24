@@ -7,7 +7,7 @@ from typing import Any, Optional
 from urllib.error import URLError
 from urllib.parse import quote
 
-from webapp.app.http import proxy_json
+from backend.app.http import proxy_json
 
 
 class QdrantClient:

@@ -48,7 +48,7 @@ class MemoryQueue:
 
 class APITests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.user = importlib.import_module("webapp.app.api")
+        self.user = importlib.import_module("backend.app.api")
         self.user.QUEUE = MemoryQueue()
         self.clients = []
 
@@ -64,7 +64,9 @@ class APITests(unittest.IsolatedAsyncioTestCase):
         return client
 
     async def test_only_public_api_is_exposed(self):
-        response = await self.client(self.user.app).get("/openapi.json")
+        client = self.client(self.user.app)
+        self.assertEqual((await client.get("/")).status_code, 404)
+        response = await client.get("/openapi.json")
         self.assertEqual(response.status_code, 200)
         self.assertFalse(
             any(path.startswith("/v1/") for path in response.json()["paths"])
@@ -159,7 +161,7 @@ class APITests(unittest.IsolatedAsyncioTestCase):
     async def test_stream_wait_endpoints_and_disconnection(self):
         from unittest.mock import AsyncMock, Mock
 
-        from webapp.app.http import wait_for_job
+        from backend.app.http import wait_for_job
 
         client = self.client(self.user.app)
         self.assertEqual(

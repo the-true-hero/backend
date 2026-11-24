@@ -1,14 +1,12 @@
 """Environment configuration for this service."""
 
 from dataclasses import dataclass
-from pathlib import Path
 
 from truehero.settings import integer, text
 
 
 @dataclass(frozen=True)
 class Settings:
-    web_file: Path
     feature_queue_name: str
     qdrant_url: str
     collection: str
@@ -22,7 +20,6 @@ class Settings:
 
 def load_settings() -> Settings:
     return Settings(
-        web_file=Path(text("WEB_FILE", str(Path(__file__).with_name("index.html")))),
         feature_queue_name=text("FEATURE_QUEUE_NAME", "features"),
         qdrant_url=text("QDRANT_URL").rstrip("/"),
         collection=text("QDRANT_COLLECTION", "truehero_images"),

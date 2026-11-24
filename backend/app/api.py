@@ -1,4 +1,4 @@
-"""FastAPI user API; the standalone browser UI lives under web/."""
+"""FastAPI endpoints for image search and ingestion."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from botocore.exceptions import ClientError
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from truehero.schemas import ImageID
 from truehero.storage import S3Client
@@ -24,11 +24,11 @@ from truehero.task_queue.consumer import TaskConsumer
 from truehero.task_queue.producer import TaskProducer
 from truehero.telemetry import DeviceMetricsCollector
 
-from webapp.app.config import settings
-from webapp.app.feature_client import FeatureClient
-from webapp.app.http import wait_for_job
-from webapp.app.qdrant import QdrantClient
-from webapp.app.schemas import (
+from backend.app.config import settings
+from backend.app.feature_client import FeatureClient
+from backend.app.http import wait_for_job
+from backend.app.qdrant import QdrantClient
+from backend.app.schemas import (
     BatchSubmission,
     CollectionStats,
     DeleteBatchRequest,
@@ -41,12 +41,11 @@ from webapp.app.schemas import (
     QueueError,
     WorkflowJob,
 )
-from webapp.app.tasks import execute_workflow
-from webapp.app.vector_repository import VectorRepository
-from webapp.app.workflows import ImageWorkflows
+from backend.app.tasks import execute_workflow
+from backend.app.vector_repository import VectorRepository
+from backend.app.workflows import ImageWorkflows
 
 DEVICE_METRICS = DeviceMetricsCollector()
-WEB_FILE = settings.web_file
 QDRANT = QdrantClient(settings.qdrant_url, settings.collection)
 VECTORS = VectorRepository(QDRANT)
 MAX_UPLOAD = settings.max_upload_bytes
@@ -121,11 +120,6 @@ async def validation_error(request: Request, exc: RequestValidationError):
     ) or request.url.path.startswith("/image/"):
         return JSONResponse(status_code=400, content={"detail": str(exc)})
     return await request_validation_exception_handler(request, exc)
-
-
-@app.get("/", include_in_schema=False)
-def index() -> FileResponse:
-    return FileResponse(WEB_FILE, media_type="text/html")
 
 
 @app.get(

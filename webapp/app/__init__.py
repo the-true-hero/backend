@@ -1,1 +1,0 @@
-"""truehero webapp app package."""

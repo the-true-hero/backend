@@ -6,7 +6,7 @@ from unittest.mock import Mock
 from pydantic import ValidationError
 from truehero.features import FeatureMetadata, InferenceRequest
 
-from webapp.app.feature_client import FeatureClient
+from backend.app.feature_client import FeatureClient
 
 
 class FeatureTests(unittest.TestCase):

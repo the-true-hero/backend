@@ -7,15 +7,15 @@ from unittest.mock import Mock, patch
 
 from truehero.storage import S3Client
 
-from webapp.app.schemas import (
+from backend.app.schemas import (
     AddResult,
     BatchAddResult,
     BatchDeleteResult,
     DeleteResult,
     SearchResult,
 )
-from webapp.app.tasks import execute_workflow
-from webapp.app.workflows import ImageWorkflows
+from backend.app.tasks import execute_workflow
+from backend.app.workflows import ImageWorkflows
 
 
 class WorkflowTests(unittest.TestCase):
@@ -86,7 +86,7 @@ class WorkflowTests(unittest.TestCase):
             "results": [],
             "qdrant_search_seconds": 0.02,
         }
-        with patch("webapp.app.workflows.perf_counter", side_effect=[1.0, 1.25]):
+        with patch("backend.app.workflows.perf_counter", side_effect=[1.0, 1.25]):
             result = self.workflows.run("search:.png:7", json.dumps(self.ref).encode())
         self.features.infer.assert_called_once_with(
             [{"id": self.ref["id"], "key": self.ref["key"]}], "model"

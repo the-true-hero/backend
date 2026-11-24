@@ -8,7 +8,7 @@ from typing import Any, Optional
 from pydantic import TypeAdapter
 from truehero.schemas import FeatureVector, ImageID, ModelID
 
-from webapp.app.qdrant import QdrantClient
+from backend.app.qdrant import QdrantClient
 
 IMAGE_ID = TypeAdapter(ImageID)
 MODEL_ID = TypeAdapter(ModelID)

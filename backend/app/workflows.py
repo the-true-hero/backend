@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from time import perf_counter
 from typing import TYPE_CHECKING, Any, Literal, Optional, Union
 
-from webapp.app.schemas import (
+from backend.app.schemas import (
     AddResult,
     BatchAddItem,
     BatchAddResult,
@@ -22,8 +22,8 @@ from webapp.app.schemas import (
 if TYPE_CHECKING:
     from truehero.storage import S3Client
 
-    from webapp.app.feature_client import FeatureClient
-    from webapp.app.vector_repository import VectorRepository
+    from backend.app.feature_client import FeatureClient
+    from backend.app.vector_repository import VectorRepository
 
 
 @dataclass(frozen=True)

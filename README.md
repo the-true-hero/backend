@@ -1,31 +1,31 @@
-# truehero Webapp
+# truehero Backend
 
-提供完成图片上传、相似图片检索流程的网页与 API。
+提供图片入库与相似图片检索 API。浏览器界面由独立的 [truehero Frontend](https://github.com/the-true-hero/frontend) 提供。
 
 ```mermaid
 flowchart TD
     subgraph query["查询"]
         direction TD
-        QA["webapp 上传查询图"] --> |写入临时图| QS["S3 · queries/"]
+        QA["backend 上传查询图"] --> |写入临时图| QS["S3 · queries/"]
         QS -->|写入成功后入队| QR["Redis · 添加任务"]
         QR --> QV{"Qdrant 已有该图的向量？"}
         QV -->|有，复用向量| QD["Qdrant · 相似图检索"]
         QV -->|无，Redis · 提交 features 任务| QE["embed_worker"]
         QS -.->|读取查询图| QE
-        QE -->|返回向量给 webapp| QD
+        QE -->|返回向量给 backend| QD
         QD --> QF["返回检索结果"]
         QF -.->|尝试删除临时图| QS
     end
 
     subgraph build["构建索引"]
         direction TD
-        BA["webapp 上传原图"] -->|查重，缺失时写入| BS["S3  originals/"]
+        BA["backend 上传原图"] -->|查重，缺失时写入| BS["S3  originals/"]
         BS --> BR["Redis · 添加任务"]
         BR --> BV{"Qdrant 已有该图的向量？"}
         BV -->|有，复用向量| BF["返回入库结果"]
         BV -->|无，Redis · 提交 features 任务| BE["embed_worker"]
         BS -.->|读取原图| BE
-            BE -->|返回向量给 webapp| BD["Qdrant · 写入向量"]
+            BE -->|返回向量给 backend| BD["Qdrant · 写入向量"]
         BD --> BF
     end
 
@@ -60,4 +60,8 @@ JSON
 
 然后配置 `AWS_ACCESS_KEY_ID` 和 `AWS_SECRET_ACCESS_KEY` 环境变量（同样在接下来的 embed_worker 中也需要配置）。
 
-更多环境变量直接参见 `docker-compose.yml`。
+运行 `docker compose up -d` 启动后端。前端容器可在 `truehero_default` 网络上访问 `backend:8100`。
+
+通过旧版 Compose 升级时，运行 `docker compose up -d --remove-orphans` 移除旧的 `webapp` 容器并释放其占用的宿主机 8100 端口。如需指定镜像版本，使用 `BACKEND_IMAGE_TAG`。
+
+更多环境变量参见 `docker-compose.yml`。

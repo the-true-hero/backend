@@ -10,7 +10,7 @@ All endpoints accept and return JSON unless stated otherwise. User image endpoin
 
 ## Pydantic contracts
 
-Request and response models live in `webapp/app/schemas.py`. Workflow operations construct and return their result models directly; invalid results fail during task execution. `webapp/app/tasks.py` converts these models to JSON-compatible dictionaries at the Redis boundary using `model_dump(mode="json", exclude_unset=True)`. All JSON success responses use FastAPI `response_model` validation and expose their nested schemas in `/openapi.json` and `/docs`, including job results, queue metrics and host/GPU telemetry. File uploads retain FastAPI multipart `UploadFile` fields; image downloads remain binary streams.
+Request and response models live in `backend/app/schemas.py`. Workflow operations construct and return their result models directly; invalid results fail during task execution. `backend/app/tasks.py` converts these models to JSON-compatible dictionaries at the Redis boundary using `model_dump(mode="json", exclude_unset=True)`. All JSON success responses use FastAPI `response_model` validation and expose their nested schemas in `/openapi.json` and `/docs`, including job results, queue metrics and host/GPU telemetry. File uploads retain FastAPI multipart `UploadFile` fields; image downloads remain binary streams.
 
 Deletion requests validate SHA256 IDs and batch size before queue submission. Single deletion accepts the legacy `image_id` alias; batch deletion deduplicates IDs. Invalid deletion bodies and image IDs retain HTTP 400; other FastAPI parameter/upload validation retains HTTP 422. Existing 404, 413 and 503 responses retain their envelopes. Missing optional fields are omitted rather than added as nulls.
 
@@ -32,7 +32,7 @@ Returns host CPU, memory, and GPU information.
 
 ### `GET /api/metrics`
 
-Returns user and feature queue metrics, Qdrant collection statistics, and device metrics. Vector operations execute directly inside the webapp workflow; there is no vector queue.
+Returns user and feature queue metrics, Qdrant collection statistics, and device metrics. Vector operations execute directly inside the backend workflow; there is no vector queue.
 
 ### `POST /api/add`
 
@@ -122,11 +122,11 @@ Wait for completion using Redis Stream notifications. Timeout is clamped to 1–
 
 Returns original image bytes for a 64-character SHA256 ID. Returns `404` if absent.
 
-## Vector operations inside webapp
+## Vector operations inside backend
 
-The webapp backend calls Qdrant directly for lookup, search, upsert and deletion. There is no standalone vector API, port 8102 or vector task queue. User workflows remain asynchronous and are observed through `/api/jobs/{job_id}` and `/wait`.
+The backend backend calls Qdrant directly for lookup, search, upsert and deletion. There is no standalone vector API, port 8102 or vector task queue. User workflows remain asynchronous and are observed through `/api/jobs/{job_id}` and `/wait`.
 
-`webapp/app/qdrant.py` owns Qdrant transport and collection startup. `webapp/app/vector_repository.py` owns image/model-scoped operations and validates IDs, model IDs and finite 512-dimensional vectors before sending requests. Configure `QDRANT_URL` and optionally `QDRANT_COLLECTION` (default `truehero_images`) on webapp. Existing collections and model-scoped point IDs remain compatible.
+`backend/app/qdrant.py` owns Qdrant transport and collection startup. `backend/app/vector_repository.py` owns image/model-scoped operations and validates IDs, model IDs and finite 512-dimensional vectors before sending requests. Configure `QDRANT_URL` and optionally `QDRANT_COLLECTION` (default `truehero_images`) on backend. Existing collections and model-scoped point IDs remain compatible.
 
 Add/search result timing uses `vector_seconds` for the local repository call, replacing `vector_worker_seconds`. Qdrant's own `qdrant_write_seconds` and `qdrant_search_seconds` remain available. Workflow workers bound vector-operation concurrency through `USER_WORKERS`.
 

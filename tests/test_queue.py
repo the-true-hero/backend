@@ -102,8 +102,8 @@ class QueueTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import Mock
 
-        from webapp.app.tasks import execute_workflow
-        from webapp.app.workflows import ImageWorkflows
+        from backend.app.tasks import execute_workflow
+        from backend.app.workflows import ImageWorkflows
 
         features, vectors = Mock(), Mock()
         features.metadata.return_value = SimpleNamespace(model_id="model")
@@ -207,7 +207,7 @@ class QueueTests(unittest.TestCase):
         from truehero.features import FeatureMetadata, InferenceRequest
         from truehero.settings import QueueSettings
 
-        from webapp.app.feature_client import FeatureClient
+        from backend.app.feature_client import FeatureClient
 
         metadata = FeatureMetadata(model_id="model", preprocessing="small_288")
 
