@@ -60,8 +60,17 @@ JSON
 
 然后配置 `AWS_ACCESS_KEY_ID` 和 `AWS_SECRET_ACCESS_KEY` 环境变量（同样在接下来的 embed_worker 中也需要配置）。
 
-运行 `docker compose up -d` 启动后端。前端容器可在 `truehero_default` 网络上访问 `backend:8100`。
+使用有镜像读取权限的 GitHub 凭据运行 `docker login ghcr.io`，然后运行 `docker compose up -d`。前端容器可在 `truehero_default` 网络上访问 `backend:8100`。
 
-通过旧版 Compose 升级时，运行 `docker compose up -d --remove-orphans` 移除旧的 `webapp` 容器并释放其占用的宿主机 8100 端口。如需指定镜像版本，使用 `BACKEND_IMAGE_TAG`。
+从旧版升级时，先拉取新镜像，再停止旧容器以释放宿主机的 8100 端口。默认 Compose 项目名下可执行以下命令。
+
+```sh
+docker compose pull backend
+docker stop truehero-webapp-1
+docker compose up -d --no-deps backend
+curl --fail http://127.0.0.1:8100/health
+```
+
+确认新后端健康后，可运行 `docker rm truehero-webapp-1` 清理旧容器。如需指定镜像版本，使用 `BACKEND_IMAGE_TAG`。
 
 更多环境变量参见 `docker-compose.yml`。
